@@ -1,0 +1,42 @@
+// Pairing messages, port 6467.
+syntax = "proto3";
+package com.trustyremote.protocol;
+
+message PairingMessage {
+  int32 protocol_version = 1;
+  int32 status = 2;  // 200 is OK
+  PairingRequest request = 10;
+  Empty request_ack = 11;
+  PairingOptions options = 20;
+  PairingConfiguration configuration = 30;
+  Empty configuration_ack = 31;
+  Secret secret = 40;
+  Secret secret_ack = 41;
+}
+
+message PairingRequest {
+  string service_name = 1;
+  string client_name = 2;  // the TV shows this name
+}
+
+message PairingOptions {
+  repeated CodeFormat input = 1;
+  repeated CodeFormat output = 2;
+  int32 preferred_role = 3;  // 1 types the code, 2 shows it
+}
+
+message PairingConfiguration {
+  CodeFormat format = 1;
+  int32 client_role = 2;
+}
+
+message CodeFormat {
+  int32 type = 1;  // 3 is hexadecimal
+  int32 length = 2;
+}
+
+message Secret {
+  bytes value = 1;
+}
+
+message Empty {}
