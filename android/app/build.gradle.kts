@@ -5,11 +5,11 @@ plugins {
 
 android {
     // Never change this: phones would see a different app, and Play would refuse the update.
-    namespace = "com.trustyremote"
+    namespace = "app.houseremote"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
-        applicationId = "com.trustyremote"
+        applicationId = "app.houseremote"
         minSdk = 29
         targetSdk = 36
         versionCode = 1

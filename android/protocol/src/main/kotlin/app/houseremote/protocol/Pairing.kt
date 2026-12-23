@@ -1,0 +1,84 @@
+package app.houseremote.protocol
+
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.SocketTimeoutException
+import java.security.MessageDigest
+import java.security.cert.X509Certificate
+import java.security.interfaces.RSAPublicKey
+import javax.net.ssl.SSLSocket
+import okio.ByteString.Companion.toByteString
+
+const val PAIRING_PORT = 6467
+
+private const val HEX = 3
+private const val CODE_LENGTH = 6
+private const val TYPES_THE_CODE = 1
+
+/**
+ * The proof that the user read the code on this TV: a hash of both public keys and the last two bytes of the code. The
+ * first byte of the code is a check value. Returns null when it does not fit, which means a typo.
+ */
+internal fun pairingSecret(phone: RSAPublicKey, tv: RSAPublicKey, code: String): ByteArray? {
+    val bytes = code.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    val digest = MessageDigest.getInstance("SHA-256")
+    for (key in listOf(phone, tv)) {
+        digest.update(key.modulus.toByteArray().withoutSignByte())
+        digest.update(key.publicExponent.toByteArray().withoutSignByte())
+    }
+    digest.update(bytes, 1, 2)
+    return digest.digest().takeIf { it[0] == bytes[0] }
+}
+
+/** Java puts a zero byte before a number whose first bit is set. The TV hashes the number without it. */
+private fun ByteArray.withoutSignByte() = if (this[0] == 0.toByte()) copyOfRange(1, size) else this
+
+/** The TV accepts the connection but does not start encryption. It does this after too many codes in a row. */
+class TooManyAttemptsException : IOException("the TV makes new pairings wait")
+
+/** One pairing, from asking the TV to show a code until the TV has saved the certificate. All calls block. */
+class Pairing(private val identity: Identity, private val name: String, private val socket: Socket) : AutoCloseable {
+
+    private lateinit var tls: SSLSocket
+
+    /** Returns once the TV shows its code. */
+    fun start(address: InetSocketAddress) {
+        tls =
+            try {
+                openTls(socket, address, identity, tvKey = null)
+            } catch (e: SocketTimeoutException) {
+                if (socket.isConnected) throw TooManyAttemptsException() else throw e
+            }
+        val hex = CodeFormat(HEX, CODE_LENGTH)
+        ask(PairingMessage(request = PairingRequest("atvremote", name)))
+        ask(PairingMessage(options = PairingOptions(input = listOf(hex), preferred_role = TYPES_THE_CODE)))
+        ask(PairingMessage(configuration = PairingConfiguration(hex, TYPES_THE_CODE)))
+        tls.soTimeout = 0
+    }
+
+    /** Returns the TV's key hash, or null for a mistyped code. After a typo the TV keeps waiting for another try. */
+    fun finish(code: String): String? {
+        val tv = tls.session.peerCertificates[0] as X509Certificate
+        val secret =
+            pairingSecret(
+                identity.certificate.publicKey as RSAPublicKey,
+                tv.publicKey as RSAPublicKey,
+                code,
+            ) ?: return null
+        tls.soTimeout = 4_000
+        val answer = ask(PairingMessage(secret = Secret(secret.toByteString())))
+        if (answer.secret_ack == null) throw IOException("the TV did not confirm")
+        return tv.keyHash()
+    }
+
+    private fun ask(message: PairingMessage): PairingMessage {
+        tls.outputStream.writeFrame(message.copy(protocol_version = 2, status = 200).encode())
+        val frame = tls.inputStream.readFrame() ?: throw IOException("the TV closed the pairing")
+        return PairingMessage.ADAPTER.decode(frame).also {
+            if (it.status != 200) throw IOException("the TV answered ${it.status}")
+        }
+    }
+
+    override fun close() = socket.close()
+}

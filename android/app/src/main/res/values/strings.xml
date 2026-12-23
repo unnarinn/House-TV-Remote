@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Trusty TV Remote</string>
+    <!-- The name under the icon. The full name, House TV Remote, is often cut off there. -->
+    <string name="app_name">House Remote</string>
     <!-- What the TV calls this phone while it shows the code. %1$s is the phone's model. -->
-    <string name="phone_name">Trusty TV Remote on %1$s</string>
+    <string name="phone_name">House TV Remote on %1$s</string>
     <string name="add_tv">Add TV</string>
     <string name="power">Power</string>
     <!-- Read aloud by a screen reader; the keys themselves show icons. -->
