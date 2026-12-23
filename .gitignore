@@ -1,0 +1,25 @@
+# Android / Gradle
+.gradle/
+build/
+local.properties
+.kotlin/
+.idea/
+*.iml
+captures/
+.cxx/
+*.apk
+*.aab
+
+# Signing and pairing secrets
+*.jks
+*.keystore
+*.pem
+*.key
+*.p12
+
+# Python
+__pycache__/
+.venv/
+
+# Local device details and test logs
+local/
