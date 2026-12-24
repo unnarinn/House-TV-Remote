@@ -44,17 +44,22 @@ private const val LEAN = 7f
 /** How far away the eye is, in widths of the D-pad. Compose counts in steps of 72 pixels. */
 private const val EYE = 2.6f / 72
 
-/** [circle] is the colour of the circle that goes round Select while reconnecting, and nothing otherwise. */
+/**
+ * [circle] is the colour of the circle that goes round Select while reconnecting, and nothing otherwise. [voice] is
+ * null while the TV does not listen.
+ */
 @Composable
 fun Dial(
     size: Dp,
     greys: Greys,
     circle: Color?,
+    voice: Voice?,
     modifier: Modifier = Modifier,
     onKey: (Int, Press) -> Unit,
 ) {
     val look = LocalLook.current
     val unit = size / DialParts.WIDTH
+    val eclipse = eclipse(voice)
     var pressed by remember { mutableStateOf<Alignment?>(null) }
     val towards =
         when (pressed) {
@@ -75,7 +80,8 @@ fun Dial(
                 cameraDistance = this.size.width * EYE
             }
             .clip(CircleShape)
-            .background(Brush.verticalGradient(greys.dial.toList())),
+            .background(Brush.verticalGradient(greys.dial.toList()))
+            .drawBehind { drawGlow(eclipse) },
     ) {
         @Composable
         fun Arrow(label: String, code: Int, icon: Int, at: Alignment, shape: Shape) {
@@ -99,7 +105,7 @@ fun Dial(
         Arrow(stringResource(R.string.down), Code.DOWN, R.drawable.down, Alignment.BottomCenter, DownPart)
         Arrow(stringResource(R.string.left), Code.LEFT, R.drawable.left, Alignment.CenterStart, LeftPart)
         Arrow(stringResource(R.string.right), Code.RIGHT, R.drawable.right, Alignment.CenterEnd, RightPart)
-        Select(unit, greys.icon, Modifier.align(Alignment.Center)) { onKey(Code.SELECT, it) }
+        Select(unit, greys.icon, eclipse, Modifier.align(Alignment.Center)) { onKey(Code.SELECT, it) }
         var lastCircle by remember { mutableStateOf(circle) }
         if (circle != null) lastCircle = circle // what goes round while it fades away
         AnimatedVisibility(
@@ -141,7 +147,7 @@ private val RightPart = GenericShape { s, _ ->
 
 /** The gap round it belongs to it, so a near miss is not an arrow. */
 @Composable
-private fun Select(unit: Dp, color: Color, modifier: Modifier, onKey: (Press) -> Unit) {
+private fun Select(unit: Dp, color: Color, eclipse: Eclipse, modifier: Modifier, onKey: (Press) -> Unit) {
     val look = LocalLook.current
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) PRESSED_ROUND else 1f, tween(200, easing = Bounce), label = "select")
@@ -150,6 +156,7 @@ private fun Select(unit: Dp, color: Color, modifier: Modifier, onKey: (Press) ->
             .size(unit * DialParts.SELECT_WITH_GAP)
             .clip(CircleShape)
             .background(look.screen)
+            .drawBehind { drawRim(eclipse) }
             .spoken(stringResource(R.string.select), onKey)
             .touch(Hold.LongPress, { pressed = it }, onKey = onKey),
         Alignment.Center,
@@ -161,7 +168,8 @@ private fun Select(unit: Dp, color: Color, modifier: Modifier, onKey: (Press) ->
                     scaleY = scale
                 }
                 .clip(CircleShape)
-                .background(if (pressed) look.ink else color),
+                .background(if (pressed) look.ink else color)
+                .drawBehind { drawShade(eclipse, look.screen) },
         )
     }
 }

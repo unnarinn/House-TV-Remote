@@ -138,6 +138,7 @@ class Remotes(private val context: Context) {
     private val openPanel = MutableStateFlow<Panel?>(null)
     private val hasNetwork = MutableStateFlow(false)
     private val isSearchLong = MutableStateFlow(false)
+    private val voice = MutableStateFlow(0f)
     private var pairing: Job? = null
     private val codes = Channel<String>(Channel.CONFLATED)
 
@@ -152,6 +153,9 @@ class Remotes(private val context: Context) {
     val hasWifi: StateFlow<Boolean> = hasNetwork.asStateFlow()
     /** Whether the search has gone on for so long that a TV would have been found. It goes on after that. */
     val hasSearchedLong: StateFlow<Boolean> = isSearchLong.asStateFlow()
+
+    /** How loud the voice is while the TV on screen listens, from 0 to 1. */
+    val loudness: StateFlow<Float> = voice.asStateFlow()
 
     init {
         val before = saved.load()
@@ -244,7 +248,8 @@ class Remotes(private val context: Context) {
             }
             .collectLatest { connection ->
                 if (connection == null) return@collectLatest
-                microphone(context).collect(connection::say)
+                voice.value = 0f
+                microphone(context) { voice.value = it }.collect(connection::say)
                 connection.voiceOver()
             }
 

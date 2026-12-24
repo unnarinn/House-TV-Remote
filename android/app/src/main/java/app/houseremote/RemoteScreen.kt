@@ -129,6 +129,7 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
                     { cardPart(size) },
                     panel.takeUnless { isZoomedOut },
                     hasField = field != null,
+                    loudness = { remotes.loudness.value },
                     actions,
                     { headHeight = it },
                 ) { status ->

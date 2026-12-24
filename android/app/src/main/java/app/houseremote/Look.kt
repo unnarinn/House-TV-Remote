@@ -47,7 +47,8 @@ class Shade(private val lightness: Float, private val chroma: Float) {
 
 /**
  * One TV's colour. [fill] and [onFill] are the selector's while connected, [line] and [muted] while not. [held] spreads
- * from the finger while the selector is held, and [edge] goes round the TV's card.
+ * from the finger while the selector is held, and [edge] goes round the TV's card. [glow] and [rim] are the light
+ * behind Select while the TV listens.
  */
 class TvColor(
     val plain: Color,
@@ -57,6 +58,8 @@ class TvColor(
     val muted: Color,
     val held: Color,
     val edge: Color,
+    val glow: Color,
+    val rim: Color,
 )
 
 /**
@@ -93,6 +96,8 @@ class Look(
     muted: Shade,
     held: Shade,
     edge: Shade,
+    glow: Shade,
+    rim: Shade,
 ) {
     val tvs = TvHues.map { hue ->
         TvColor(
@@ -103,6 +108,8 @@ class Look(
             muted.of(hue),
             held.of(hue),
             edge.of(hue),
+            glow.of(hue),
+            rim.of(hue),
         )
     }
 
@@ -148,6 +155,8 @@ private val Dark =
         muted = Shade(.57f, .08f),
         held = Shade(.5f, .11f),
         edge = Shade(.52f, .1f),
+        glow = Shade(.72f, .16f),
+        rim = Shade(.93f, .06f),
     )
 
 private val Light =
@@ -189,6 +198,8 @@ private val Light =
         muted = Shade(.65f, .095f),
         held = Shade(.8f, .09f),
         edge = Shade(.72f, .1f),
+        glow = Shade(.62f, .15f),
+        rim = Shade(.62f, .15f),
     )
 
 val LocalLook = staticCompositionLocalOf<Look> { error("no look") }

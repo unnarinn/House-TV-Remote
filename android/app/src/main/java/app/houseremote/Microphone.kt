@@ -8,6 +8,10 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import app.houseremote.protocol.VOICE_RATE
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.log10
+import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -16,11 +20,21 @@ import kotlinx.coroutines.flow.flowOn
 /** A tenth of a second, in bytes. */
 private const val PIECE = VOICE_RATE * 2 / 10
 
+/** The loudness is measured this often within a piece, so that the light behind Select follows every syllable. */
+private const val STEP = PIECE / 5
+
+/** The quietest and the loudest that make a difference, in decibels below the loudest that can be recorded. */
+private const val QUIET = -55.0
+private const val LOUD = -30.0
+
 fun Context.mayRecord() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-/** What the phone's microphone hears, for as long as it is collected. Ends if the microphone cannot be used. */
+/**
+ * What the phone's microphone hears, for as long as it is collected. Ends if the microphone cannot be used.
+ * [onLoudness] is told how loud it is, from 0 to 1.
+ */
 @SuppressLint("MissingPermission") // lint does not see that mayRecord checks it
-fun microphone(context: Context): Flow<ByteArray> = flow {
+fun microphone(context: Context, onLoudness: (Float) -> Unit): Flow<ByteArray> = flow {
     if (!context.mayRecord()) return@flow
     val channel = AudioFormat.CHANNEL_IN_MONO
     val format = AudioFormat.ENCODING_PCM_16BIT
@@ -31,12 +45,23 @@ fun microphone(context: Context): Flow<ByteArray> = flow {
         recorder.startRecording()
         while (true) {
             val samples = ByteArray(PIECE)
-            val size = recorder.read(samples, 0, PIECE)
-            if (size <= 0) break
-            emit(samples.copyOf(size))
+            for (at in 0 until PIECE step STEP) {
+                if (recorder.read(samples, at, STEP) <= 0) return@flow
+                onLoudness(loudness(ByteBuffer.wrap(samples, at, STEP)))
+            }
+            emit(samples)
         }
     } finally {
         recorder.release()
     }
 }
     .flowOn(Dispatchers.IO)
+
+private fun loudness(sound: ByteBuffer): Float {
+    val samples = sound.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+    val count = samples.remaining()
+    var squares = 0.0
+    while (samples.hasRemaining()) squares += (samples.get() / 32_768.0).pow(2)
+    val decibels = 10 * log10(squares / count)
+    return ((decibels - QUIET) / (LOUD - QUIET)).coerceIn(0.0, 1.0).toFloat()
+}

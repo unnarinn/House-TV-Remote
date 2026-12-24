@@ -95,8 +95,8 @@ private val bars
 /**
  * The remote of [tv], as big as the screen. [open] is what lies over it. [card] is how much of a card it is, from 0 to
  * 1: a card has only the name above the D-pad, big enough to be read when the card is made smaller. While the TV
- * [hasField], the D-pad makes room for the phone's keyboard. [onHead] is told how high the top row is, and [underHead]
- * is what appears right under it.
+ * [hasField], the D-pad makes room for the phone's keyboard. [loudness] is that of the voice while the TV listens.
+ * [onHead] is told how high the top row is, and [underHead] is what appears right under it.
  */
 @Composable
 fun TvRemote(
@@ -104,6 +104,7 @@ fun TvRemote(
     card: () -> Float,
     open: Panel? = null,
     hasField: Boolean = false,
+    loudness: () -> Float = { 0f },
     actions: RemoteActions = RemoteActions(),
     onHead: (Int) -> Unit = {},
     underHead: @Composable (Status?) -> Unit = {},
@@ -152,7 +153,7 @@ fun TvRemote(
                     greys,
                     circle,
                     breath,
-                    voice = tvColor.takeIf { listening },
+                    voice = if (listening) Voice(tvColor, lit, loudness) else null,
                     hasField,
                     actions,
                 )
@@ -312,15 +313,15 @@ private fun Selector(
 /**
  * The D-pad and the keys. On a low screen the keys shrink first, then the D-pad. [circle] is the colour of the circle
  * that goes round Select while reconnecting. [breath] is what each part does when the TV is turned on or off. [voice]
- * is the colour of that key while the TV listens. While the TV [hasField], the phone's keyboard and the [TypingBar] lie
- * over the keys, and the D-pad goes up to the middle of the room that they leave.
+ * is null while the TV does not listen. While the TV [hasField], the phone's keyboard and the [TypingBar] lie over the
+ * keys, and the D-pad goes up to the middle of the room that they leave.
  */
 @Composable
 private fun Remote(
     greys: Greys,
     circle: Color?,
     breath: Modifier,
-    voice: TvColor?,
+    voice: Voice?,
     hasField: Boolean,
     actions: RemoteActions,
 ) =
@@ -345,7 +346,7 @@ private fun Remote(
                     translationY = min(room / 2 - above - size / 2, 0.dp).toPx() * typing.value
                 }
                 Box(Modifier.align(Alignment.TopCenter).padding(top = above).then(makesRoom)) {
-                    Dial(size, greys, circle, breath, actions.onKey)
+                    Dial(size, greys, circle, voice, breath, actions.onKey)
                 }
             }
             Box(Modifier.graphicsLayer { alpha = 1 - typing.value }) {
@@ -361,7 +362,7 @@ private fun Keys(
     scale: Float,
     greys: Greys,
     breath: Modifier,
-    voice: TvColor?,
+    voice: Voice?,
     actions: RemoteActions,
 ) {
     @Composable
@@ -384,9 +385,7 @@ private fun Keys(
                 actions.onKey(Code.HOME, it)
             }
             // Works as the finger lands, so that it can be tapped or held while talking.
-            LitKey(R.drawable.voice, Sizes.backIcon, stringResource(R.string.voice), side, greys, voice, Hold.Repeat) {
-                actions.onVoice()
-            }
+            VoiceKey(side, greys, voice, actions.onVoice)
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sizes.keyGap)) {
             val low = place(1f, Sizes.lowKey)
@@ -396,30 +395,23 @@ private fun Keys(
     }
 }
 
-/** A key for something that can be on. [on] is its colour meanwhile. */
+/** While the TV listens it has the selector's colours. */
 @Composable
-private fun LitKey(
-    icon: Int,
-    iconSize: Dp,
-    label: String,
-    modifier: Modifier,
-    greys: Greys,
-    on: TvColor?,
-    hold: Hold,
-    onTap: () -> Unit,
-) {
-    val lit by animateFloatAsState(if (on != null) 1f else 0f, tween(300), label = "lit")
-    var last by remember { mutableStateOf(on) }
-    if (on != null) last = on // the colour it fades from
-    val surface = lerp(greys.button, last?.fill ?: greys.button, lit)
+private fun VoiceKey(modifier: Modifier, greys: Greys, voice: Voice?, onVoice: () -> Unit) {
+    val on by animateFloatAsState(if (voice != null) 1f else 0f, tween(300), label = "voice")
+    var last by remember { mutableStateOf(voice) }
+    if (voice != null) last = voice // the colours it fades from
+    val surface = last?.run { lerp(greys.button, color.fill, lit * on) } ?: greys.button
+    val line = last?.run { lerp(color.line, color.fill, lit).copy(alpha = on) } ?: Color.Transparent
+    val icon = last?.run { lerp(greys.icon, lerp(color.muted, color.onFill, lit), on) } ?: greys.icon
     Key(
-        label,
-        modifier.semantics { selected = on != null },
+        stringResource(R.string.voice),
+        modifier.semantics { selected = voice != null },
         surface,
-        hold = hold,
-        onKey = { if (it == Press.Tap) onTap() },
+        line = { line },
+        hold = Hold.Repeat,
+        onKey = { if (it == Press.Tap) onVoice() },
     ) { pressed ->
-        val color = lerp(greys.icon, last?.onFill ?: greys.icon, lit)
-        Icon(icon, iconSize, if (pressed && on == null) LocalLook.current.ink else color)
+        Icon(R.drawable.voice, Sizes.backIcon, if (pressed && voice == null) LocalLook.current.ink else icon)
     }
 }
