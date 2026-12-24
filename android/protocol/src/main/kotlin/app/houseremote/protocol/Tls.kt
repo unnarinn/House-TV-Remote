@@ -116,6 +116,14 @@ internal fun openTls(socket: Socket, address: InetSocketAddress, identity: Ident
     return tls
 }
 
+/**
+ * The error and what it was caused by. Android wraps an error of the handshake, some versions more often than others.
+ */
+internal fun Throwable.causes() = generateSequence(this) { it.cause }
+
 /** True only when the TV itself turned the certificate down. A timeout, a reset or a close never means "not paired". */
-internal fun Throwable.isRejectedCertificate(): Boolean =
-    this is SSLException && message.orEmpty().lowercase().let { it.contains("alert") && it.contains("certificate") }
+internal fun Throwable.isRejectedCertificate() =
+    causes().any { error ->
+        val words = error.message.orEmpty().lowercase()
+        error is SSLException && "alert" in words && "certificate" in words
+    }

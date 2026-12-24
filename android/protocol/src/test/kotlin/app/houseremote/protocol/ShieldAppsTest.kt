@@ -47,10 +47,9 @@ private class FakeShield(private val apps: List<ListedApp>) : AutoCloseable {
                     thread(isDaemon = true) {
                         try {
                             serve(socket)
-                        } catch (_: IOException) {
-                            Thread.sleep(200) // lets a refusal reach the phone before the connection is gone
-                        } finally {
                             socket.close()
+                        } catch (_: IOException) {
+                            socket.closeAfterPhone()
                         }
                     }
                 }

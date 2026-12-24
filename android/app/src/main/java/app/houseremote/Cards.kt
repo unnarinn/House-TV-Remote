@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
@@ -147,7 +149,10 @@ fun Cards(
                     isDragged = false
                 },
             )
-        Box(Modifier.fillMaxSize().then(if (panel.isZoomedOut) dragged else Modifier)) {
+        // On the way back into a remote, a second touch would already be on its keys.
+        val touched = if (panel.isZoomedOut) dragged else Modifier.pointerInput(Unit) { detectTapGestures {} }
+        val spoken = if (panel is Panel.Cards) Modifier else Modifier.clearAndSetSemantics {}
+        Box(Modifier.fillMaxSize().then(touched).then(spoken)) {
             for ((i, tv) in tvs.withIndex()) key(tv) {
                 val isMiddle = tv === current
                 // On the way back the remote itself is there already.

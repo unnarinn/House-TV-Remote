@@ -11,9 +11,9 @@ import javax.net.ssl.SSLSocket
 import okio.ByteString.Companion.toByteString
 
 const val PAIRING_PORT = 6467
+const val CODE_LENGTH = 6
 
 private const val HEX = 3
-private const val CODE_LENGTH = 6
 private const val TYPES_THE_CODE = 1
 
 /**
@@ -57,23 +57,39 @@ class Pairing(private val identity: Identity, private val name: String, private 
         tls.soTimeout = 0
     }
 
-    /** Returns the TV's key hash, or null for a mistyped code. After a typo the TV keeps waiting for another try. */
-    fun finish(code: String): String? {
-        val tv = tls.session.peerCertificates[0] as X509Certificate
+    /** False for a mistyped code. The TV is not told and keeps waiting for another try. */
+    fun send(code: String): Boolean {
         val secret =
             pairingSecret(
                 identity.certificate.publicKey as RSAPublicKey,
                 tv.publicKey as RSAPublicKey,
                 code,
-            ) ?: return null
-        tls.soTimeout = 4_000
-        val answer = ask(PairingMessage(secret = Secret(secret.toByteString())))
-        if (answer.secret_ack == null) throw IOException("the TV did not confirm")
+            ) ?: return false
+        write(PairingMessage(secret = Secret(secret.toByteString())))
+        return true
+    }
+
+    /**
+     * Returns the TV's key hash once the TV has taken the code. To be called as soon as the TV shows it, because this
+     * is also what notices that the TV has stopped showing it.
+     */
+    fun answer(): String {
+        if (read().secret_ack == null) throw IOException("the TV did not confirm")
         return tv.keyHash()
     }
 
-    private fun ask(message: PairingMessage): PairingMessage {
+    private val tv
+        get() = tls.session.peerCertificates[0] as X509Certificate
+
+    private fun ask(message: PairingMessage) {
+        write(message)
+        read()
+    }
+
+    private fun write(message: PairingMessage) =
         tls.outputStream.writeFrame(message.copy(protocol_version = 2, status = 200).encode())
+
+    private fun read(): PairingMessage {
         val frame = tls.inputStream.readFrame() ?: throw IOException("the TV closed the pairing")
         return PairingMessage.ADAPTER.decode(frame).also {
             if (it.status != 200) throw IOException("the TV answered ${it.status}")

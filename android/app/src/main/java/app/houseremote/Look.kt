@@ -263,6 +263,11 @@ object Sizes {
     /** The least room above and below the D-pad, together. */
     val aroundDial = 64.dp
 
+    val leastDial = 40.dp
+
+    /** How far outside a key a finger may go before it has left it. A key can shrink away from under it. */
+    val slack = 8.dp
+
     /** How much of that room is above it. */
     const val ABOVE_DIAL = .62f
 
@@ -291,6 +296,10 @@ object Sizes {
     val rowSide = 16.dp
     val rowInnerGap = 14.dp
     val rowIcon = 25.dp
+
+    /** The light that goes round new TVs: the line, and each of the soft dots that make it. */
+    val thinLine = 1.dp
+    val lightDot = 104.dp
 
     val sheetSide = 20.dp
     val sheetCorner = 32.dp

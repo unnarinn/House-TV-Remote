@@ -34,15 +34,11 @@ class MainActivity : ComponentActivity() {
         remotes.hide()
     }
 
-    /** The phone's volume buttons change the TV's volume: at once, and held after a moment. */
+    /** The phone's volume buttons change the TV's volume. Held, only volume down goes on. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val tv = tvForVolume(keyCode) ?: return super.onKeyDown(keyCode, event)
         volumeTouches++
-        when (event.repeatCount) {
-            0 -> tv.press(keyCode, Press.Tap)
-            // Android goes on repeating a held button. The connection has its own pace.
-            1 -> tv.press(keyCode, Press.Down)
-        }
+        tv.volumeButton(keyCode, event.repeatCount)
         return true
     }
 

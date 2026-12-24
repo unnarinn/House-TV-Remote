@@ -8,20 +8,20 @@ class TvFieldTest {
 
     /** The types and options are Android's own, from InputType and EditorInfo. */
     @Test
-    fun `passwords, numbers and what Enter does are told apart`() {
+    fun `what is written in a field and what Enter does are told apart`() {
         fun read(type: Int, options: Int = 0) =
-            FieldReport(Editor(1, type, options)).read()?.let { Triple(it.isNumber, it.isSecret, it.action) }
+            FieldReport(Editor(1, type, options)).read()?.let { Triple(it.writing, it.isSecret, it.action) }
         assertNull(read(type = 0))
-        assertEquals(Triple(false, false, 3), read(0x10001, 0x10000003)) // Stremio's search
-        assertEquals(Triple(false, true, 6), read(0x81, 6)) // a password, done
-        assertEquals(Triple(false, true, 5), read(0xe1, 5)) // a password on a web page, next
-        assertEquals(Triple(false, false, 0), read(0x91, 1)) // a password that may be seen, no action
-        assertEquals(Triple(true, false, 0), read(0x2)) // a number, nothing said
-        assertEquals(Triple(true, true, 0), read(0x12, 0x40000006)) // a PIN, where Enter is a key after all
-        assertEquals(
-            Triple(false, false, 2),
-            read(0x11, 2),
-        ) // a web address, go. Its variation is a PIN's among numbers
+        assertEquals(Triple(Writing.Words, false, 3), read(0x10001, 0x10000003)) // Stremio's search
+        assertEquals(Triple(Writing.Exact, true, 6), read(0x81, 6)) // a password, done
+        assertEquals(Triple(Writing.Exact, true, 5), read(0xe1, 5)) // a password on a web page, next
+        assertEquals(Triple(Writing.Exact, false, 0), read(0x91, 1)) // a password that may be seen, no action
+        assertEquals(Triple(Writing.Exact, false, 0), read(0x80001)) // no suggestions, please
+        assertEquals(Triple(Writing.Email, false, 5), read(0x21, 5))
+        assertEquals(Triple(Writing.Email, false, 5), read(0xd1, 5)) // the same on a web page
+        assertEquals(Triple(Writing.Number, false, 0), read(0x2)) // nothing said about Enter
+        assertEquals(Triple(Writing.Number, true, 0), read(0x12, 0x40000006)) // a PIN, where Enter is a key after all
+        assertEquals(Triple(Writing.Link, false, 2), read(0x11, 2)) // go. Among numbers this would be a PIN
     }
 
     @Test

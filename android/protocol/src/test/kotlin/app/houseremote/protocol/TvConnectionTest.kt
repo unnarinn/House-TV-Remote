@@ -3,6 +3,7 @@ package app.houseremote.protocol
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -19,10 +20,16 @@ private const val OK = 23
 private const val LOUDER = 24
 private const val QUIETER = 25
 private const val POWER = 26
+private const val MUTE = 164
 private const val F12 = 142
 
-private class FakeLink(override val screenOn: Boolean = true, override val volume: Volume? = null) : Link {
+private class FakeLink(
+    override val screenOn: Boolean = true,
+    override val volume: Volume? = null,
+    override val canListen: Boolean = true,
+) : Link {
     override val model = ""
+    val opened = mutableListOf<String>()
     val sent = mutableListOf<Pair<Int, Press>>()
     val voice = mutableListOf<String>()
     val typed = mutableListOf<String>()
@@ -61,7 +68,9 @@ private class FakeLink(override val screenOn: Boolean = true, override val volum
         typed += "$field/$counter enter $action"
     }
 
-    override fun openApp(id: String) = Unit
+    override fun openApp(id: String) {
+        opened += id
+    }
 
     override fun close() {
         isClosed = true
@@ -207,19 +216,23 @@ class TvConnectionTest {
         assertEquals(2, attempts.size)
     }
 
+    /** The answer is on its way through the queue when the network changes. */
     @Test
     fun `an answer from an attempt that was given up is dropped`() = runTest {
-        val tv = start()
-        val slow = attempts.last()
-        tv.networkFound()
-        runCurrent()
-        val good = ready()
         val late = FakeLink()
-        slow.complete(late)
+        var calls = 0
+        lateinit var tv: TvConnection
+        tv =
+            TvConnection(backgroundScope, { currentTime }) {
+                if (calls++ == 0) late.also { tv.networkFound() } else awaitCancellation()
+            }
+        tv.networkFound()
+        tv.show()
         runCurrent()
+        assertEquals(2, calls)
+        assertTrue(late.isClosed)
         tv.press(OK, Press.Tap)
         runCurrent()
-        assertEquals(listOf(OK to Press.Tap), good.sent)
         assertTrue(late.sent.isEmpty())
     }
 
@@ -244,6 +257,40 @@ class TvConnectionTest {
         startedAt.clear()
         failFor(70_000)
         assertEquals(30_000L, gaps().last())
+    }
+
+    @Test
+    fun `a TV that waits for its next try is tried at once when it is needed`() = runTest {
+        val needs =
+            listOf<TvConnection.() -> Unit>(
+                { select(true) },
+                { press(OK, Press.Tap) },
+                { power() },
+                { voice() },
+                { openApp("app") },
+                { addressFound() },
+                {
+                    hide()
+                    show()
+                },
+            )
+        for (isSilent in listOf(true, false)) for ((i, need) in needs.withIndex()) {
+            val tv = start()
+            tv.select(false)
+            if (isSilent) {
+                ready()
+                wait(7_000)
+            }
+            repeat(4) {
+                fail()
+                wait(500)
+            }
+            val before = attempts.size
+            tv.need()
+            runCurrent()
+            assertEquals("need $i of a TV that is silent: $isSilent", before + 1, attempts.size)
+            tv.close()
+        }
     }
 
     /** Time between the attempts, to the nearest 50 ms. The first is measured from its own start. */
@@ -308,6 +355,81 @@ class TvConnectionTest {
     }
 
     @Test
+    fun `a release that the TV may have missed is followed by a stop on the new link`() = runTest {
+        val cases =
+            listOf<Pair<(FakeLink) -> Unit, List<Pair<Int, Press>>>>(
+                { _: FakeLink -> } to listOf(F12 to Press.Tap),
+                { link: FakeLink -> link.tv.heard(null, null) } to emptyList(),
+            )
+        for ((afterwards, expected) in cases) {
+            val tv = start()
+            val first = ready()
+            wait(6_000)
+            tv.press(UP, Press.Down)
+            tv.press(UP, Press.Up)
+            runCurrent()
+            afterwards(first)
+            first.tv.closed()
+            runCurrent()
+            assertEquals(expected, ready().sent)
+            tv.close()
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun `a key from before the app was left sends nothing when it is opened again`() = runTest {
+        val tv = start()
+        val first = ready()
+        wait(6_000)
+        tv.press(UP, Press.Down)
+        runCurrent()
+        first.tv.closed()
+        tv.press(UP, Press.Up)
+        tv.hide()
+        wait(4_000)
+        tv.show()
+        runCurrent()
+        assertTrue(ready().sent.isEmpty())
+    }
+
+    @Test
+    fun `a key that is let go while the TV is silent is released when it speaks again`() = runTest {
+        val tv = start()
+        val link = ready()
+        tv.press(UP, Press.Down)
+        wait(7_000)
+        tv.press(UP, Press.Up)
+        runCurrent()
+        link.tv.heard(null, null)
+        runCurrent()
+        assertEquals(listOf(UP to Press.Down, UP to Press.Up), link.sent)
+    }
+
+    @Test
+    fun `during a break, Mute and Power are meant once, and other keys as often as they are pressed`() = runTest {
+        val tv = start()
+        repeat(2) {
+            tv.press(MUTE, Press.Tap)
+            tv.power()
+            tv.press(UP, Press.Tap)
+        }
+        assertEquals(listOf(UP, MUTE, POWER, UP), ready().sent.map { it.first })
+        tv.close()
+    }
+
+    @Test
+    fun `an app that is touched during a short break opens when the TV is back, and never later`() = runTest {
+        for ((after, expected) in listOf(900L to listOf("app"), 1_000L to emptyList())) {
+            val tv = start()
+            tv.openApp("app")
+            wait(after)
+            assertEquals(expected, ready().opened)
+            tv.close()
+        }
+    }
+
+    @Test
     fun `tapping another key does not lose the release of a held one`() = runTest {
         val tv = start()
         val link = ready()
@@ -338,11 +460,8 @@ class TvConnectionTest {
         assertEquals(listOf(UP to Press.Down, UP to Press.Up), link.sent)
     }
 
-    /** What a finger or the phone's button does: a step at once, and "down" when it stays. */
-    private fun TvConnection.holdKey(keyCode: Int) {
-        press(keyCode, Press.Tap)
-        press(keyCode, Press.Down)
-    }
+    /** What Android says about a volume button that is held for seconds. */
+    private fun TvConnection.holdKey(keyCode: Int) = repeat(50) { volumeButton(keyCode, repeat = it) }
 
     @Test
     fun `volume up is one step however long it is held`() = runTest {
@@ -362,6 +481,19 @@ class TvConnectionTest {
         tv.press(QUIETER, Press.Up)
         wait(3_000)
         assertEquals(List(11) { QUIETER to Press.Tap }, link.sent)
+    }
+
+    /** The next step is already on its way through the queue when the button is let go. */
+    @Test
+    fun `volume down stops when it is let go just as a step is due`() = runTest {
+        val tv = start()
+        val link = ready()
+        tv.holdKey(QUIETER)
+        runCurrent()
+        advanceTimeBy(250)
+        tv.press(QUIETER, Press.Up)
+        wait(3_000)
+        assertEquals(2, link.sent.size)
     }
 
     @Test
@@ -404,11 +536,13 @@ class TvConnectionTest {
     fun `a TV that is off is not turned up`() = runTest {
         val tv = start()
         val link = ready(FakeLink(screenOn = false))
-        tv.press(LOUDER, Press.Tap)
         tv.press(QUIETER, Press.Tap)
         runCurrent()
-        assertEquals(listOf(QUIETER to Press.Tap), link.sent)
         assertEquals(false, tv.volumeStep.value?.louder)
+        tv.press(LOUDER, Press.Tap)
+        runCurrent()
+        assertEquals("a step that was not sent is not shown", null, tv.volumeStep.value)
+        assertEquals(listOf(QUIETER to Press.Tap), link.sent)
     }
 
     @Test
@@ -431,11 +565,10 @@ class TvConnectionTest {
     fun `the TV listens from the first press to the second`() = runTest {
         val tv = start()
         tv.voice()
+        tv.say(byteArrayOf(1))
         runCurrent()
         assertFalse(tv.listening.value)
         val link = ready()
-        tv.say(byteArrayOf(1))
-        tv.voice()
         tv.say(byteArrayOf(2))
         runCurrent()
         assertTrue(tv.listening.value)
@@ -444,6 +577,28 @@ class TvConnectionTest {
         runCurrent()
         assertFalse(tv.listening.value)
         assertEquals(listOf("start -1", "sound [2]", "stop -1"), link.voice)
+    }
+
+    @Test
+    fun `a TV does not start to listen by surprise, or when it cannot`() = runTest {
+        val ways =
+            listOf<TestScope.(TvConnection) -> Unit>(
+                { it.voice() },
+                { it.select(false) },
+                { it.hide() },
+                { wait(1_000) },
+                {},
+            )
+        for ((i, change) in ways.withIndex()) {
+            val tv = start()
+            tv.voice()
+            change(tv)
+            runCurrent()
+            val link = ready(FakeLink(canListen = i != ways.lastIndex))
+            assertFalse("way $i", tv.listening.value)
+            assertEquals("way $i", emptyList<String>(), link.voice)
+            tv.close()
+        }
     }
 
     @Test
@@ -482,7 +637,7 @@ class TvConnectionTest {
     }
 
     private fun search(text: String = "", counter: Int = 4, action: Int = 3, id: Int = 1) =
-        TvField(id, counter, text, "Search", action, isNumber = false, isSecret = false)
+        TvField(id, counter, text, "Search", action, Writing.Words, isSecret = false)
 
     private fun TestScope.openField(tv: TvConnection, link: FakeLink, field: TvField? = search()): TvField? {
         link.tv.fieldOpened(field)
@@ -523,6 +678,7 @@ class TvConnectionTest {
         runCurrent()
         val after = tv.field.value!!
         assertEquals("", after.text)
+        assertEquals("", tv.typed)
         tv.write(after, "x")
         runCurrent()
         assertEquals(listOf("on", "1/4 0-0 dune", "1/9 0-0 x"), link.typed)
@@ -532,8 +688,9 @@ class TvConnectionTest {
     fun `what is typed during a break reaches the same field, and never another one`() = runTest {
         for ((next, expected) in
             listOf(
-                search("du", counter = 5) to listOf("on", "1/5 2-2 ne"),
-                search("d", counter = 5) to listOf("on", "1/5 1-1 une"), // the last letter was lost with the link
+                search("du", counter = 5) to listOf("on", "1/5 2-2 ne", "1/5 enter 3"),
+                // The last letter was lost with the link.
+                search("d", counter = 5) to listOf("on", "1/5 1-1 une", "1/5 enter 3"),
                 search("du", counter = 5).copy(isSecret = true) to listOf("on"),
                 search("", id = 2) to listOf("on"),
                 null to listOf("on"),
@@ -547,11 +704,14 @@ class TvConnectionTest {
             wait(10_000) // the old link goes silent
             tv.write(field, "dun")
             runCurrent()
-            val fresh = ready()
             tv.write(field, "dune")
+            tv.enter(field)
+            val fresh = ready()
+            wait(900)
             openField(tv, fresh, next)
             assertEquals("$next", expected, fresh.typed)
             assertEquals("$next", listOf("on", "1/4 0-0 du"), old.typed)
+            assertEquals("$next", if (expected.size > 1) "dune" else next?.text.orEmpty(), tv.typed)
             tv.close()
         }
     }
@@ -590,6 +750,27 @@ class TvConnectionTest {
         tv.power()
         runCurrent()
         assertEquals(listOf(POWER to Press.Tap), ready().sent)
+    }
+
+    /** As when the app is opened, or the phone unlocked, to turn on a TV that somebody else turned off. */
+    @Test
+    fun `power is sent when the phone does not know how the TV is`() = runTest {
+        var slept = 0L
+        for (wasConnected in listOf(false, true)) for (isOn in listOf(false, true)) {
+            val tv =
+                TvConnection(backgroundScope, { currentTime + slept }) {
+                    CompletableDeferred<Link>().also { attempts += it }.await()
+                }
+            tv.networkFound()
+            tv.show()
+            runCurrent()
+            if (wasConnected) ready()
+            slept += 60_000
+            tv.power()
+            runCurrent()
+            assertEquals(listOf(POWER to Press.Tap), ready(FakeLink(screenOn = isOn)).sent)
+            tv.close()
+        }
     }
 
     @Test
@@ -637,6 +818,11 @@ class TvConnectionTest {
         val before = attempts.size
         wait(60_000)
         assertEquals(before, attempts.size)
+        tv.addressFound()
+        runCurrent()
+        assertEquals("the refusal may have come from another TV", before + 1, attempts.size)
+        fail(NotPairedException(IOException()))
+        assertEquals(Status.NotPaired, tv.status.value)
         tv.paired()
         runCurrent()
         ready()
@@ -672,6 +858,9 @@ class TvConnectionTest {
         assertTrue(link.isClosed)
         wait(60_000)
         assertEquals(1, attempts.size)
+        tv.show()
+        runCurrent()
+        assertEquals(2, attempts.size)
     }
 
     @Test
@@ -683,7 +872,7 @@ class TvConnectionTest {
     }
 
     @Test
-    fun `the first press after the phone slept notices the silence`() = runTest {
+    fun `the silence is noticed after the phone slept, before the first press when the app was left`() = runTest {
         var slept = 0L
         val tv =
             TvConnection(backgroundScope, { currentTime + slept }) {
@@ -698,5 +887,11 @@ class TvConnectionTest {
         runCurrent()
         assertTrue(stale.sent.isEmpty())
         assertEquals(listOf(OK to Press.Tap), ready().sent)
+        val before = attempts.size
+        tv.hide()
+        slept += 60_000
+        tv.show()
+        runCurrent()
+        assertEquals(before + 1, attempts.size)
     }
 }

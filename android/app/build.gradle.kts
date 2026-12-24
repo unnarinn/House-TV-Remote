@@ -28,9 +28,8 @@ android {
     }
 
     packaging {
-        // BouncyCastle ships the same three files in each of its parts.
-        resources.pickFirsts +=
-            listOf("META-INF/LICENSE.md", "META-INF/NOTICE.md", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
+        // BouncyCastle ships the same two files in each of its parts.
+        resources.pickFirsts += listOf("META-INF/LICENSE.md", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
     }
 }
 

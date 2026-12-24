@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
@@ -50,15 +51,19 @@ fun ColumnScope.AppTiles(panel: Panel.Apps, remotes: Remotes) {
         Arrangement.spacedBy(Sizes.sheetGap),
     ) {
         for (row in panel.apps.chunked(IN_A_ROW)) Row(horizontalArrangement = Arrangement.spacedBy(Sizes.sheetGap)) {
-            for (app in row) Key(
-                app.name,
-                Modifier.weight(1f).height(Sizes.tile),
-                look.raised,
-                corner = Sizes.tileCorner,
-                pressedCorner = Sizes.pressedTile,
-                onKey = { remotes.start(app) },
-            ) {
-                Words(app.name, Type.appName, look.ink, Modifier.padding(horizontal = Sizes.besideAppName), lines = 2)
+            // With the key, a tile does not turn into another app under a finger when the list changes.
+            for (app in row) key(app.id) {
+                Key(
+                    app.name,
+                    Modifier.weight(1f).height(Sizes.tile),
+                    look.raised,
+                    corner = Sizes.tileCorner,
+                    pressedCorner = Sizes.pressedTile,
+                    onKey = { remotes.start(app) },
+                ) {
+                    val beside = Modifier.padding(horizontal = Sizes.besideAppName)
+                    Words(app.name, Type.appName, look.ink, beside, lines = 2)
+                }
             }
             repeat(IN_A_ROW - row.size) { Spacer(Modifier.weight(1f)) }
         }

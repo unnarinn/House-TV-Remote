@@ -64,9 +64,6 @@ object Code {
     const val RIGHT = 22
     const val SELECT = 23
     const val MUTE = 164
-
-    /** Never sent: the phone shows the apps itself. */
-    const val APPS = 284
 }
 
 private const val VOLUME_SHOWN_MS = 1_500L
@@ -132,7 +129,10 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
             }
             if (isZoomedOut || isAway)
                 Cards(remotes, panel, { size }, { up }, { card }, onAppSettings = { appSettingsButton = it })
-            TypingBar(field, look.of(typing?.tv?.saved).plain, typing?.tv?.connection, remotes::closePanel)
+            TypingBar(field, look.of(typing?.tv?.saved).plain, typing?.tv?.connection) {
+                // The keyboard also goes away because something else was opened, and that has to stay.
+                if (remotes.panel.value is Panel.Typing) remotes.closePanel()
+            }
             BottomSheet(panel, look.of(current?.saved).plain, remotes)
             AppSettings(panel as? Panel.AppSettings, appSettingsButton, remotes)
         }
@@ -146,11 +146,16 @@ private fun actions(remotes: Remotes, onSelectorPressed: (Boolean) -> Unit): Rem
     val askForMicrophone =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) talk() }
     return RemoteActions(
-        onKey = { code, press ->
-            if (code == Code.APPS) remotes.openApps() else remotes.current.value?.connection?.press(code, press)
+        onKey = { code, press -> remotes.current.value?.connection?.press(code, press) },
+        onVoice = {
+            when {
+                remotes.current.value == null -> {}
+                context.mayRecord() -> talk()
+                else -> askForMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+            }
         },
-        onVoice = { if (context.mayRecord()) talk() else askForMicrophone.launch(Manifest.permission.RECORD_AUDIO) },
         onKeyboard = { if (remotes.panel.value is Panel.Typing) remotes.closePanel() else remotes.openTyping() },
+        onApps = remotes::openApps,
         onPower = { remotes.current.value?.connection?.power() },
         onSelector = { press ->
             when (press) {
@@ -201,8 +206,10 @@ private fun VolumeBar(volume: Volume?, step: VolumeStep?, connected: Boolean, co
         used = false
     }
     val known = volume?.takeIf { it.max > 0 }
+    var last by remember { mutableStateOf(step) }
+    if (step != null) last = step // what is on the bar while it fades away
     AnimatedVisibility(used && connected && (known ?: step) != null, enter = fadeIn(tween(120)), exit = fadeOut()) {
-        val louder = step?.louder == true
+        val louder = last?.louder == true
         val spoken =
             if (known != null) stringResource(R.string.volume, known.level, known.max)
             else stringResource(if (louder) R.string.louder_spoken else R.string.quieter_spoken)
@@ -215,7 +222,7 @@ private fun VolumeBar(volume: Volume?, step: VolumeStep?, connected: Boolean, co
         ) {
             Icon(if (volume?.muted == true) R.drawable.mute else R.drawable.volume, Sizes.eraseIcon, look.quiet)
             Box(Modifier.weight(1f).height(Sizes.volumeLine).clip(CircleShape).background(look.raised)) {
-                if (known != null) Level(known, color) else Half(step, louder, color)
+                if (known != null) Level(known, color) else Half(last, louder, color)
             }
             if (known != null) Words(known.level.toString(), Type.volume, look.quiet)
             else Words(stringResource(if (louder) R.string.louder else R.string.quieter), Type.volumeSign, look.quiet)

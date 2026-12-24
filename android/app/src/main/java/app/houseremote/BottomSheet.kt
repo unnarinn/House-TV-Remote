@@ -47,6 +47,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.CoroutineScope
@@ -68,18 +71,33 @@ fun BottomSheet(open: Panel?, tint: Color, remotes: Remotes) {
             Alignment.BottomCenter,
         ) {
             when (val shown = last) {
-                is Panel.Code -> Sheet(Dp.Infinity, remotes::closePanel) { CodeEntry(shown, tint, remotes) }
+                is Panel.Code ->
+                    Sheet(stringResource(R.string.enter_code), Dp.Infinity, remotes::closePanel) {
+                        CodeEntry(shown, tint, remotes)
+                    }
                 is Panel.Apps ->
-                    Sheet(maxHeight * Sizes.HIGHEST_SHEET, remotes::closePanel) { AppTiles(shown, remotes) }
-                is Panel.RemoteSettings -> Sheet(Dp.Infinity, remotes::closePanel) { RemoteSettings(shown.tv, remotes) }
+                    Sheet(stringResource(R.string.apps), maxHeight * Sizes.HIGHEST_SHEET, remotes::closePanel) {
+                        AppTiles(shown, remotes)
+                    }
+                is Panel.RemoteSettings ->
+                    Sheet(
+                        stringResource(R.string.remote_settings, shown.tv.name),
+                        Dp.Infinity,
+                        remotes::closePanel,
+                    ) {
+                        RemoteSettings(shown.tv, remotes)
+                    }
                 else -> {}
             }
+            // While it moves, a second touch is still meant for what was there before.
+            if (transition.isRunning) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures {} })
         }
     }
 }
 
+/** [spoken] is what a screen reader says when it opens. */
 @Composable
-private fun Sheet(highest: Dp, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun Sheet(spoken: String, highest: Dp, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val look = LocalLook.current
     val enough = with(LocalDensity.current) { Sizes.pullToClose.toPx() }
     val scope = rememberCoroutineScope()
@@ -88,6 +106,7 @@ private fun Sheet(highest: Dp, close: () -> Unit, content: @Composable ColumnSco
         Modifier.widthIn(max = Sizes.widest)
             .fillMaxWidth()
             .heightIn(max = highest)
+            .semantics { paneTitle = spoken }
             .graphicsLayer { translationY = pull.down.value }
             .background(look.sheet, RoundedCornerShape(topStart = Sizes.sheetCorner, topEnd = Sizes.sheetCorner))
             .pointerInput(Unit) { detectTapGestures {} } // a touch between the keys does not close the sheet

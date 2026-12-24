@@ -55,8 +55,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.Status
 
@@ -80,7 +81,10 @@ fun TvMenu(remotes: Remotes, open: Boolean, modifier: Modifier = Modifier, onPre
         // Quick, because until it is gone it lies over the D-pad.
         exit = fadeOut(tween(100)),
     ) {
-        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { remotes.closePanel() } }) {
+        Box(
+            Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { remotes.closePanel() } },
+            Alignment.TopCenter,
+        ) {
             val shadow = LocalLook.current.menuShadow
             val shape = RoundedCornerShape(OUTSIDE)
             Column(
@@ -116,10 +120,11 @@ private fun ColumnScope.Rows(remotes: Remotes, onPressed: (Boolean) -> Unit) {
                 val status by tv.connection.status.collectAsState()
                 val color = look.of(tv.saved).plain
                 val held = look.of(tv.saved).held
+                val under = if (problem?.tv == tv.toPair()) wrong else status.word()
                 TvRow(
                     name = tv.name,
-                    under = if (problem?.tv == tv.toPair()) wrong else status.word(),
-                    label = listOfNotNull(tv.name, status.word()).joinToString(),
+                    under = under,
+                    label = listOfNotNull(tv.name, under).joinToString(),
                     icon = R.drawable.tv,
                     iconColor = if (status == Status.Connected) color else look.waiting,
                     tick = if (tv === current) color else null,
@@ -142,10 +147,11 @@ private fun ColumnScope.Rows(remotes: Remotes, onPressed: (Boolean) -> Unit) {
             if (tvs.isNotEmpty()) Spacer(Modifier.height(Sizes.menuGap))
             Block(top, OUTSIDE, light = look.of(current?.saved).plain.takeIf { new.isNotEmpty() }) {
                 for (tv in new) {
+                    val under = wrong.takeIf { problem?.tv == tv }
                     TvRow(
                         name = tv.name,
-                        under = wrong.takeIf { problem?.tv == tv },
-                        label = stringResource(R.string.add, tv.name),
+                        under = under,
+                        label = listOfNotNull(stringResource(R.string.add, tv.name), under).joinToString(),
                         icon = R.drawable.add,
                         iconColor = look.quiet,
                         tick = null,
@@ -188,7 +194,7 @@ private fun TvRow(
     val look = LocalLook.current
     Key(
         label,
-        Modifier.fillMaxWidth().heightIn(min = Sizes.row),
+        Modifier.fillMaxWidth().heightIn(min = Sizes.row).semantics { selected = tick != null },
         color = if (tick != null) look.currentRow else Color.Transparent,
         pressedColor = look.pressedRow,
         corner = Sizes.rowCorner,
@@ -221,7 +227,6 @@ private fun TvRow(
 
 private const val DOTS = 14
 private const val DOT_STRENGTH = .4f
-private val DOT = 104.dp
 
 /** How far the dots are apart, as a part of the way round. With their size, the light is a third of the way long. */
 private const val BETWEEN = .016f
@@ -236,10 +241,10 @@ private fun RoundLight(shape: Shape, color: Color, modifier: Modifier) {
         modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithCache {
-                val width = 1.dp.toPx()
+                val width = Sizes.thinLine.toPx()
                 val edge = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
                 val way = PathMeasure().apply { setPath(edge, true) }
-                val radius = DOT.toPx() / 2
+                val radius = Sizes.lightDot.toPx() / 2
                 val dot =
                     Brush.radialGradient(
                         listOf(color.copy(alpha = DOT_STRENGTH), Color.Transparent),

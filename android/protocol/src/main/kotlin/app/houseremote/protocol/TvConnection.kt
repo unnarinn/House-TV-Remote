@@ -16,6 +16,7 @@ private const val VOLUME_UP_KEY = 24
 private const val VOLUME_DOWN_KEY = 25
 private const val POWER_KEY = 26
 private const val ENTER_KEY = 66
+private const val MUTE_KEY = 164
 
 /** Does nothing on a TV, except that a new key stops the repeating of an old one. */
 private const val F12_KEY = 142
@@ -73,8 +74,17 @@ class TvConnection(
         NotPaired,
     }
 
-    /** A key press that has not been sent. For power, [wantOn] is the state the user asked for. */
-    private class Held(val keyCode: Int, val at: Long, val wantOn: Boolean?)
+    /** Asked for twice while nothing seems to happen, these are meant once. */
+    private enum class Once {
+        Power,
+        Mute,
+        Voice,
+        App,
+        Enter,
+    }
+
+    /** What was asked for without a connection. [send] is false when it has to wait longer. */
+    private class Held(val once: Once?, val at: Long, val send: () -> Boolean)
 
     private val events = Channel<() -> Unit>(Channel.UNLIMITED)
     private val shown = MutableStateFlow(Status.Connected)
@@ -87,7 +97,7 @@ class TvConnection(
 
     private val lastStep = MutableStateFlow<VolumeStep?>(null)
 
-    /** The newest step of the volume that was sent. Every step is a new object. */
+    /** The newest step of the volume, or null when it was not sent. Every step is a new object. */
     val volumeStep: StateFlow<VolumeStep?> = lastStep.asStateFlow()
 
     private val hearing = MutableStateFlow(false)
@@ -103,10 +113,10 @@ class TvConnection(
      */
     val field: StateFlow<TvField?> = openField.asStateFlow()
 
-    /** Null until the TV has been connected. */
-    @Volatile
-    var model: String? = null
-        private set
+    private val ownModel = MutableStateFlow<String?>(null)
+
+    /** Such as "SHIELD Android TV". Null until the TV has been connected. */
+    val model: StateFlow<String?> = ownModel.asStateFlow()
 
     private var phase = Phase.Idle
     private var online = false
@@ -116,17 +126,26 @@ class TvConnection(
     private var linkNumber = 0
     private var linkSince = 0L
     private var lastAlive = 0L
-    private var screenOn = true
+    private var screenOn: Boolean? = null
     private var keyDown: Int? = null
+
+    /**
+     * True from the release of a held key until the TV speaks. If the link breaks before that, it may have been lost.
+     */
+    private var mayMissRelease = false
 
     /** The newest time the TV was made to listen. Each has its own number, counting down from -1. */
     private var session = 0
 
     private var isTyping = false
 
-    /** The text on the TV as far as this phone knows, and the text that was typed for it. */
+    /** The text on the TV as far as this phone knows. */
     private var onTv = ""
-    private var typed = ""
+
+    /** The text of [field] with everything that was typed in it. */
+    @Volatile
+    var typed = ""
+        private set
 
     /** Which state of the field that text is. Null until the TV has said it over this link. */
     private var counter: Int? = null
@@ -156,12 +175,14 @@ class TvConnection(
         if (phase == Phase.Idle) {
             retries = 0
             connect()
+        } else {
+            checkSilence()
+            hurry()
         }
     }
 
     fun hide() = post {
-        volumeRepeat.stop()
-        stopVoice()
+        letGo()
         hidden.start(HIDDEN_MS)
     }
 
@@ -175,11 +196,17 @@ class TvConnection(
     /** The TV on screen is retried more eagerly than the others, because constant retries can wake a sleeping TV. */
     fun select(on: Boolean) = post {
         selected = on
-        volumeRepeat.stop()
-        if (on) hurry()
+        if (on) return@post hurry()
         // The finger's release will go to the other TV, so this one is told now.
-        if (!on && phase == Phase.Ready) release()
-        if (!on) stopVoice()
+        if (phase == Phase.Ready) release()
+        letGo()
+    }
+
+    /** Nothing goes on by itself on a TV that is not in the user's hand. */
+    private fun letGo() {
+        volumeRepeat.stop()
+        forget(Once.Voice)
+        stopVoice()
     }
 
     fun networkLost() = post {
@@ -200,11 +227,11 @@ class TvConnection(
         }
     }
 
-    fun addressFound() = post { if (phase == Phase.Waiting || phase == Phase.Connecting) connect() }
+    fun addressFound() = post { if (phase != Phase.Idle && phase != Phase.Ready) connect() }
 
     fun paired() = post {
         rejections = 0
-        if (phase == Phase.NotPaired) connect()
+        if (phase == Phase.NotPaired) connect() else hurry()
     }
 
     fun press(keyCode: Int, press: Press) = post {
@@ -212,17 +239,26 @@ class TvConnection(
         when {
             keyCode == VOLUME_UP_KEY || keyCode == VOLUME_DOWN_KEY -> volume(keyCode, press)
             phase == Phase.Ready -> send(keyCode, press)
-            press == Press.Tap -> hold(keyCode, wantOn = null)
+            press == Press.Tap -> hold(Once.Mute.takeIf { keyCode == MUTE_KEY }) { send(keyCode, Press.Tap) }
         }
     }
 
-    /** Not kept while there is no connection: an app that opens late would be a surprise. */
     fun openApp(id: String) = post {
         checkSilence()
-        if (phase == Phase.Ready) {
+        val open = {
             link?.openApp(id)
             alive()
         }
+        if (phase == Phase.Ready) open() else hold(Once.App, open)
+    }
+
+    /**
+     * One of the phone's volume buttons is down. Android says so again and again while it is held, counted by [repeat],
+     * but the connection has a pace of its own.
+     */
+    fun volumeButton(keyCode: Int, repeat: Int) {
+        if (repeat == 0) press(keyCode, Press.Tap)
+        if (repeat == 1) press(keyCode, Press.Down)
     }
 
     /**
@@ -244,26 +280,34 @@ class TvConnection(
     }
 
     /** Louder is only ever sent at once and to a TV that is on, so that it can never come as a surprise. */
-    private fun volumeStep(keyCode: Int) =
+    private fun volumeStep(keyCode: Int) {
+        val louder = keyCode == VOLUME_UP_KEY
+        val canSend = phase == Phase.Ready && (!louder || screenOn == true)
+        lastStep.value = if (canSend) VolumeStep(louder) else null
         when {
-            keyCode == VOLUME_UP_KEY && (phase != Phase.Ready || !screenOn) -> hurry()
-            phase == Phase.Ready -> {
-                send(keyCode, Press.Tap)
-                lastStep.value = VolumeStep(louder = keyCode == VOLUME_UP_KEY)
-            }
-            else -> hold(keyCode, wantOn = null)
+            canSend -> send(keyCode, Press.Tap)
+            louder -> hurry()
+            else -> hold { volumeStep(keyCode) }
         }
+    }
 
     /** Makes the TV listen, or stop listening. It also stops by itself when it has heard a sentence. */
     fun voice() = post {
         checkSilence()
-        if (hearing.value) {
-            stopVoice()
-        } else if (phase == Phase.Ready) {
-            link?.startVoice(--session)
-            hearing.value = true
-            log("voice $session: started")
+        when {
+            hearing.value -> stopVoice()
+            forget(Once.Voice) -> {} // touched again before the TV could listen
+            phase == Phase.Ready -> startVoice()
+            else -> hold(Once.Voice, ::startVoice)
         }
+    }
+
+    private fun startVoice() {
+        val link = link?.takeIf { it.canListen } ?: return
+        link.startVoice(--session)
+        hearing.value = true
+        alive()
+        log("voice $session: started")
     }
 
     fun say(samples: ByteArray) = post {
@@ -303,10 +347,17 @@ class TvConnection(
     /** Does what the field asks for, such as to search, and presses the key only when it asks for nothing. */
     fun enter(field: TvField) = post {
         checkSilence()
+        if (!enterNow(field)) holdUntil(Once.Enter) { enterNow(field) }
+    }
+
+    /** False until the TV has said over this link that it is still in the same field. */
+    private fun enterNow(field: TvField): Boolean {
+        if (field !== openField.value) return true // it closed, so there is nothing to enter
         val counter = counter
-        if (field !== openField.value || phase != Phase.Ready || counter == null) return@post
+        if (phase != Phase.Ready || counter == null) return false
         if (field.action == 0) send(ENTER_KEY, Press.Tap) else link?.enter(field.id, counter, field.action)
         alive()
+        return true
     }
 
     private fun sendTyped() {
@@ -331,29 +382,40 @@ class TvConnection(
             onTv = field.text
             sendTyped()
         } else {
-            openField.value = field
             onTv = field?.text.orEmpty()
             typed = onTv
+            openField.value = field
         }
+        sendHeld()
     }
 
     /** What the TV does with the text itself goes before what was typed meanwhile, which the TV then ignores. */
     private fun textChanged(newCounter: Int, text: String, byPhone: Boolean) {
         counter = newCounter
         if (byPhone || text == onTv) return
-        openField.value = openField.value?.copy(counter = newCounter, text = text)
         onTv = text
         typed = text
+        openField.value = openField.value?.copy(counter = newCounter, text = text)
     }
 
+    /**
+     * Without a connection the TV may have heard an earlier press, so this is only sent when the TV is not yet as
+     * asked. What it said long ago tells nothing about that.
+     */
     fun power() = post {
         checkSilence()
-        if (phase == Phase.Ready) send(POWER_KEY, Press.Tap) else hold(POWER_KEY, wantOn = !screenOn)
+        if (phase == Phase.Ready) return@post send(POWER_KEY, Press.Tap)
+        val wantOn = screenOn?.takeIf { now() - lastAlive < DEAD_MS }?.not()
+        hold(Once.Power) { if (wantOn == null || wantOn != screenOn) send(POWER_KEY, Press.Tap) }
     }
 
     private fun send(keyCode: Int, press: Press) {
         when (press) {
-            Press.Up -> if (keyDown == keyCode) keyDown = null else return
+            Press.Up -> {
+                if (keyDown != keyCode) return
+                keyDown = null
+                mayMissRelease = true
+            }
             Press.Down -> {
                 release()
                 keyDown = keyCode
@@ -369,14 +431,33 @@ class TvConnection(
         keyDown?.let { send(it, Press.Up) }
     }
 
-    private fun hold(keyCode: Int, wantOn: Boolean?) {
-        held.removeAll { now() - it.at >= KEEP_KEY_MS }
-        if (held.size < KEEP_KEYS) held += Held(keyCode, now(), wantOn)
+    private fun forgetKey() {
+        keyDown = null
+        mayMissRelease = false
+    }
+
+    /** Sends it as soon as there is a connection, if that is within a second. */
+    private fun hold(once: Once? = null, send: () -> Unit) =
+        holdUntil(once) {
+            send()
+            true
+        }
+
+    private fun holdUntil(once: Once?, send: () -> Boolean) {
+        forget(once)
+        if (held.size < KEEP_KEYS) held += Held(once, now(), send)
         hurry()
     }
 
+    /** Also forgets everything that is too old. True when [once] was still waiting. */
+    private fun forget(once: Once?): Boolean {
+        held.removeAll { now() - it.at >= KEEP_KEY_MS }
+        return once != null && held.removeAll { it.once == once }
+    }
+
+    /** Tries now what would have been tried after a wait. */
     private fun hurry() {
-        if (phase == Phase.Waiting) {
+        if (attemptJob == null && (phase == Phase.Waiting || phase == Phase.Suspect)) {
             retries = 0
             connect()
         }
@@ -385,7 +466,7 @@ class TvConnection(
     private fun connect() {
         retry.stop()
         cancelAttempt()
-        if (phase != Phase.Suspect) enter(if (online) Phase.Connecting else Phase.Waiting)
+        if (link == null) enter(if (online) Phase.Connecting else Phase.Waiting)
         if (!online) return
         val number = attempt
         attemptJob = scope.launch {
@@ -420,8 +501,8 @@ class TvConnection(
         rejections = 0
         screenOn = fresh.screenOn
         loudness.value = fresh.volume
-        if (model == null) log("is a ${fresh.model}")
-        model = fresh.model
+        if (ownModel.value == null) log("is a ${fresh.model}")
+        ownModel.value = fresh.model
         dead.stop()
         enter(Phase.Ready)
         fresh.listen(
@@ -450,9 +531,9 @@ class TvConnection(
             },
         )
         old?.close()
-        if (keyDown != null) {
+        if (keyDown != null || mayMissRelease) {
             // The TV may still be repeating the key that was down on the old link, and takes no release for it here.
-            keyDown = null
+            forgetKey()
             send(F12_KEY, Press.Tap)
         }
         counter = null
@@ -473,13 +554,14 @@ class TvConnection(
     }
 
     private fun retryLater() {
-        if (phase != Phase.Suspect) enter(Phase.Waiting)
+        if (link == null) enter(Phase.Waiting)
         val delays = if (selected) RETRY_SELECTED_MS else RETRY_OTHER_MS
         retry.start(delays[retries.coerceAtMost(delays.lastIndex)])
         retries++
     }
 
     private fun spoke(power: Boolean?, volume: Volume?) {
+        mayMissRelease = false
         if (volume != null) loudness.value = volume
         if (power != null) {
             screenOn = power
@@ -490,8 +572,9 @@ class TvConnection(
             retry.stop()
             enter(Phase.Ready)
             alive()
-            sendHeld()
+            release() // the finger may have lifted meanwhile, and the TV was not told
             sendTyped()
+            sendHeld()
         } else {
             alive()
         }
@@ -515,6 +598,7 @@ class TvConnection(
     private fun suspect() {
         quiet.stop()
         enter(Phase.Suspect)
+        retries = 0
         dead.start(DEAD_MS - QUIET_MS)
         connect()
     }
@@ -557,11 +641,9 @@ class TvConnection(
     }
 
     private fun sendHeld() {
-        for (key in held) {
-            val fresh = now() - key.at < KEEP_KEY_MS
-            if (fresh && (key.wantOn == null || key.wantOn != screenOn)) send(key.keyCode, Press.Tap)
-        }
+        val waiting = held.toList()
         held.clear()
+        for (one in waiting) if (now() - one.at < KEEP_KEY_MS && !one.send()) held += one
     }
 
     private fun enter(next: Phase) {
@@ -574,9 +656,12 @@ class TvConnection(
             stopVoice()
         }
         when (next) {
+            Phase.Ready -> trouble.stop()
             Phase.Idle,
-            Phase.Ready,
-            Phase.NotPaired -> trouble.stop()
+            Phase.NotPaired -> {
+                trouble.stop()
+                forgetKey() // by the time there is a link again, the TV has long stopped by itself
+            }
             else -> if (!inTrouble) trouble.start(SHOW_TROUBLE_MS)
         }
         publish()
@@ -584,7 +669,7 @@ class TvConnection(
 
     private fun publish() {
         when (phase) {
-            Phase.Ready -> shown.value = if (screenOn) Status.Connected else Status.Off
+            Phase.Ready -> shown.value = if (screenOn == false) Status.Off else Status.Connected
             Phase.NotPaired -> shown.value = Status.NotPaired
             else -> {}
         }

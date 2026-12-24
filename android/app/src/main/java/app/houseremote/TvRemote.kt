@@ -45,6 +45,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -75,6 +78,7 @@ class RemoteActions(
     val onKey: (Int, Press) -> Unit = { _, _ -> },
     val onVoice: () -> Unit = {},
     val onKeyboard: () -> Unit = {},
+    val onApps: () -> Unit = {},
     val onPower: () -> Unit = {},
     val onSelector: (Press) -> Unit = {},
     val onSelectorPressed: (Boolean) -> Unit = {},
@@ -117,10 +121,13 @@ fun TvRemote(
     val selectorLeft by
         animateFloatAsState(if (open == null || menuOpen) 1f else look.faded, tween(250), label = "selector")
 
+    // What lies under something else cannot be touched, so a screen reader leaves it out.
+    fun Modifier.outOfReach(isCovered: Boolean) = if (isCovered) clearAndSetSemantics {} else this
+
     Box(Modifier.fillMaxSize().background(look.screen), Alignment.TopCenter) {
         Column(Modifier.insideTheBars().padding(horizontal = Sizes.side, vertical = Sizes.edge)) {
             Box(Modifier.fillMaxWidth().onSizeChanged { onHead(it.height) }) {
-                val beside = Modifier.graphicsLayer { alpha = remoteLeft * leftOnCard(card()) }
+                val beside = Modifier.outOfReach(open != null).graphicsLayer { alpha = remoteLeft * leftOnCard(card()) }
                 RoundKey(R.drawable.mute, stringResource(R.string.mute), greys, beside.align(Alignment.CenterStart)) {
                     actions.onKey(Code.MUTE, it)
                 }
@@ -132,12 +139,14 @@ fun TvRemote(
                     filled = status == Status.Connected || tv == null,
                     hold = if (tv != null) Hold.Open else Hold.No,
                     card = card,
-                    Modifier.selectorPlace(card).graphicsLayer { alpha = selectorLeft },
+                    Modifier.outOfReach(open != null && !menuOpen).selectorPlace(card).graphicsLayer {
+                        alpha = selectorLeft
+                    },
                     actions,
                 )
                 PowerKey(greys, beside.align(Alignment.CenterEnd), actions.onPower)
             }
-            Box(Modifier.weight(1f).graphicsLayer { alpha = remoteLeft }) {
+            Box(Modifier.weight(1f).outOfReach(open != null).graphicsLayer { alpha = remoteLeft }) {
                 val circle = tvColor.plain.takeIf { status == Status.Reconnecting }
                 Remote(
                     greys,
@@ -326,8 +335,9 @@ private fun Remote(
         val barsAndKeyboard = WindowInsets.safeDrawing
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val size = min(dial, maxHeight - Sizes.aroundDial)
-                val above = (maxHeight - size) * Sizes.ABOVE_DIAL
+                // In a small part of a split screen there may be no room at all.
+                val size = min(dial, maxHeight - Sizes.aroundDial).coerceAtLeast(Sizes.leastDial)
+                val above = ((maxHeight - size) * Sizes.ABOVE_DIAL).coerceAtLeast(0.dp)
                 val makesRoom = Modifier.graphicsLayer {
                     val keyboardHeight = (barsAndKeyboard.getBottom(this) - bars.getBottom(this)).toDp()
                     val room = whole + Sizes.edge - keyboardHeight - Sizes.typing - Sizes.aroundTyping * 2
@@ -361,8 +371,8 @@ private fun Keys(
     fun RowScope.place(weight: Float, height: Dp) = Modifier.weight(weight).height(height * scale).then(breath)
 
     @Composable
-    fun RemoteKey(icon: Int, iconSize: Dp, label: String, place: Modifier, code: Int, hold: Hold = Hold.No) =
-        Key(label, place, greys.button, hold = hold, onKey = { actions.onKey(code, it) }) { pressed ->
+    fun IconKey(icon: Int, iconSize: Dp, label: String, place: Modifier, hold: Hold = Hold.No, onKey: (Press) -> Unit) =
+        Key(label, place, greys.button, hold = hold, onKey = onKey) { pressed ->
             Icon(icon, iconSize, if (pressed) LocalLook.current.ink else greys.icon)
         }
 
@@ -370,15 +380,12 @@ private fun Keys(
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sizes.keyGap), Alignment.CenterVertically) {
             val side = place(Sizes.BACK_WEIGHT, Sizes.back)
             val home = place(Sizes.HOME_WEIGHT, Sizes.home)
-            RemoteKey(R.drawable.back, Sizes.backIcon, stringResource(R.string.back), side, Code.BACK)
-            RemoteKey(
-                R.drawable.home,
-                Sizes.homeIcon,
-                stringResource(R.string.home),
-                home,
-                Code.HOME,
-                Hold.LongPress,
-            )
+            IconKey(R.drawable.back, Sizes.backIcon, stringResource(R.string.back), side) {
+                actions.onKey(Code.BACK, it)
+            }
+            IconKey(R.drawable.home, Sizes.homeIcon, stringResource(R.string.home), home, Hold.LongPress) {
+                actions.onKey(Code.HOME, it)
+            }
             // Works as the finger lands, so that it can be tapped or held while talking.
             LitKey(R.drawable.voice, Sizes.backIcon, stringResource(R.string.voice), side, greys, voice, Hold.Repeat) {
                 actions.onVoice()
@@ -389,7 +396,7 @@ private fun Keys(
             LitKey(R.drawable.keyboard, Sizes.lowIcon, stringResource(R.string.keyboard), low, greys, keyboard) {
                 actions.onKeyboard()
             }
-            RemoteKey(R.drawable.apps, Sizes.lowIcon, stringResource(R.string.apps), low, Code.APPS)
+            IconKey(R.drawable.apps, Sizes.lowIcon, stringResource(R.string.apps), low) { actions.onApps() }
         }
     }
 }
@@ -410,7 +417,13 @@ private fun LitKey(
     var last by remember { mutableStateOf(on) }
     if (on != null) last = on // the colour it fades from
     val surface = lerp(greys.button, last?.fill ?: greys.button, lit)
-    Key(label, modifier, surface, hold = hold, onKey = { if (it == Press.Tap) onTap() }) { pressed ->
+    Key(
+        label,
+        modifier.semantics { selected = on != null },
+        surface,
+        hold = hold,
+        onKey = { if (it == Press.Tap) onTap() },
+    ) { pressed ->
         val color = lerp(greys.icon, last?.onFill ?: greys.icon, lit)
         Icon(icon, iconSize, if (pressed && on == null) LocalLook.current.ink else color)
     }

@@ -7,7 +7,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
@@ -40,11 +39,16 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
@@ -86,8 +90,8 @@ enum class Hold {
     Open,
 }
 
-/** What a screen reader says and does. */
-fun Modifier.spoken(label: String, onKey: (Press) -> Unit) = semantics {
+/** What a screen reader says and does, instead of reading what is drawn on the key. */
+fun Modifier.spoken(label: String, onKey: (Press) -> Unit) = clearAndSetSemantics {
     role = Role.Button
     contentDescription = label
     onClick {
@@ -119,6 +123,8 @@ fun Modifier.touch(
     val pressed by rememberUpdatedState(onPressed)
     val vibration = LocalHapticFeedback.current
     pointerInput(hold) {
+        // What opens something makes the whole remote smaller while it is held, and moves away from the finger.
+        val slack = if (hold == Hold.Open) size.height.toFloat() else Sizes.slack.toPx()
         awaitEachGesture {
             onFinger(awaitFirstDown().position.x)
             pressed(true)
@@ -128,16 +134,16 @@ fun Modifier.touch(
                 var lifted = false
                 var stillDown = false
                 if (hold == Hold.No) {
-                    lifted = waitForUpOrCancellation() != null
+                    lifted = waitForLift(slack)
                 } else {
                     val ms = if (hold == Hold.Open) HOLD_TO_OPEN_MS.toLong() else HOLD_MS
-                    stillDown = withTimeoutOrNull(ms) { lifted = waitForUpOrCancellation() != null } == null
+                    stillDown = withTimeoutOrNull(ms) { lifted = waitForLift(slack) } == null
                 }
                 if (stillDown) {
                     if (hold == Hold.Open) vibration.performHapticFeedback(HapticFeedbackType.LongPress)
                     send(Press.Down)
                     try {
-                        waitForUpOrCancellation()
+                        waitForLift(slack)
                     } finally {
                         send(Press.Up)
                     }
@@ -148,6 +154,19 @@ fun Modifier.touch(
                 pressed(false)
             }
         }
+    }
+}
+
+/**
+ * False when the finger goes further than [slack] outside, or when something else takes the touch, as scrolling does.
+ */
+private suspend fun AwaitPointerEventScope.waitForLift(slack: Float): Boolean {
+    while (true) {
+        val touches = awaitPointerEvent().changes
+        if (touches.all { it.changedToUp() }) return true
+        if (touches.any { it.isConsumed || it.isOutOfBounds(size, Size(slack, slack)) }) return false
+        // Whatever this is on has seen the touch only by now.
+        if (awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }) return false
     }
 }
 
@@ -219,8 +238,8 @@ fun Key(
                     style = Stroke(2 * Sizes.line.toPx()),
                 )
             }
-            .spoken(label, onKey)
             .then(if (hold == Hold.Open) Modifier.spokenHold { onKey(Press.Down) } else Modifier)
+            .spoken(label, onKey)
             .touch(
                 hold,
                 onPressed = {

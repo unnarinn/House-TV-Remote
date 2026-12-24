@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import app.houseremote.protocol.CODE_LENGTH
 
 private val DIGITS = listOf("123456", "7890")
 private val DIGITS_AND_LETTERS = listOf("123456", "7890AB", "CDEF")

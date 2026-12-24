@@ -7,12 +7,26 @@ private const val TEXT = 1
 private const val NUMBER = 2
 private const val PASSWORD = 0x080
 private const val WEB_PASSWORD = 0x0e0
+private const val VISIBLE_PASSWORD = 0x090
 private const val PIN = 0x010
+private const val LINK = 0x010
+private const val EMAIL = 0x020
+private const val WEB_EMAIL = 0x0d0
+private const val NO_SUGGESTIONS = 0x80000
 
 // Android's imeOptions.
 private const val ACTION = 0xff
 private const val NO_ACTION = 1
 private const val ENTER_IS_A_KEY = 0x40000000
+
+/** What is written in a field, for the keyboard to help with. [Exact] is what no keyboard should correct. */
+enum class Writing {
+    Words,
+    Exact,
+    Email,
+    Link,
+    Number,
+}
 
 /**
  * A text field that is open on the TV. [counter] goes up with each change of its [text], and [hint] is what it says
@@ -24,7 +38,7 @@ data class TvField(
     val text: String,
     val hint: String,
     val action: Int,
-    val isNumber: Boolean,
+    val writing: Writing,
     val isSecret: Boolean,
 )
 
@@ -34,15 +48,24 @@ internal fun FieldReport.read(): TvField? {
     val kind = editor.input_type and KIND
     val variation = editor.input_type and VARIATION
     val action = editor.ime_options and ACTION
+    val isSecret =
+        kind == TEXT && (variation == PASSWORD || variation == WEB_PASSWORD) || kind == NUMBER && variation == PIN
     return TvField(
         editor.id,
         text?.counter ?: 0,
         text?.text.orEmpty(),
         editor.hint,
         action = if (action == NO_ACTION || editor.ime_options and ENTER_IS_A_KEY != 0) 0 else action,
-        isNumber = kind == NUMBER,
-        isSecret =
-            kind == TEXT && (variation == PASSWORD || variation == WEB_PASSWORD) || kind == NUMBER && variation == PIN,
+        writing =
+            when {
+                kind == NUMBER -> Writing.Number
+                kind != TEXT -> Writing.Words
+                variation == EMAIL || variation == WEB_EMAIL -> Writing.Email
+                variation == LINK -> Writing.Link
+                isSecret || variation == VISIBLE_PASSWORD || editor.input_type and NO_SUGGESTIONS != 0 -> Writing.Exact
+                else -> Writing.Words
+            },
+        isSecret,
     )
 }
 

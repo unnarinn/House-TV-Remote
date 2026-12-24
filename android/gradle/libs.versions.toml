@@ -10,7 +10,6 @@ junit = "4.13.2"
 ktfmt = "0.29.0"
 
 [libraries]
-wire-runtime = { module = "com.squareup.wire:wire-runtime", version.ref = "wire" }
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }

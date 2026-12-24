@@ -38,6 +38,17 @@ fun serveTls(socket: Socket, identity: Identity, check: (X509Certificate) -> Uni
     return (context.socketFactory.createSocket(socket, null, false) as SSLSocket).apply { useClientMode = false }
 }
 
+/**
+ * Hanging up at once could throw away a refusal that is still on its way, so this waits until the phone has hung up.
+ */
+fun Socket.closeAfterPhone() {
+    runCatching {
+        soTimeout = 3_000
+        while (getInputStream().read() >= 0) continue
+    }
+    close()
+}
+
 /** A TV that speaks both ports with real encryption. Only this computer can reach it. */
 class FakeTv(private val pingMs: Long) : AutoCloseable {
 
@@ -54,6 +65,15 @@ class FakeTv(private val pingMs: Long) : AutoCloseable {
         get() = InetSocketAddress("127.0.0.1", remoteServer.localPort)
 
     val keyHash = identity.certificate.keyHash()
+
+    /** Every message of a phone, as it came. */
+    val heard = CopyOnWriteArrayList<List<Byte>>()
+
+    /** What it can do, as real TVs say it. */
+    @Volatile var features = 639
+
+    val isConnected
+        get() = open.isNotEmpty()
 
     val keys = CopyOnWriteArrayList<Pair<Int, Int>>()
     val pongs = CopyOnWriteArrayList<Int>()
@@ -103,10 +123,9 @@ class FakeTv(private val pingMs: Long) : AutoCloseable {
                     thread(isDaemon = true) {
                         try {
                             serve(socket)
-                        } catch (e: IOException) {
-                            Thread.sleep(200) // lets a refusal reach the phone before the connection is gone
-                        } finally {
                             socket.close()
+                        } catch (_: IOException) {
+                            socket.closeAfterPhone()
                         }
                     }
                 }
@@ -125,7 +144,7 @@ class FakeTv(private val pingMs: Long) : AutoCloseable {
         fun answer(message: PairingMessage) =
             tls.outputStream.writeFrame(message.copy(protocol_version = 2, status = 200).encode())
         while (true) {
-            val message = PairingMessage.ADAPTER.decode(tls.inputStream.readFrame() ?: return)
+            val message = PairingMessage.ADAPTER.decode(tls.hear() ?: return)
             when {
                 message.request != null -> answer(PairingMessage(request_ack = Empty()))
                 message.options != null ->
@@ -150,6 +169,8 @@ class FakeTv(private val pingMs: Long) : AutoCloseable {
         }
     }
 
+    private fun SSLSocket.hear() = inputStream.readFrame()?.also { heard += it.toList() }
+
     private fun secret(phone: X509Certificate, code: String) =
         pairingSecret(phone.publicKey as RSAPublicKey, identity.certificate.publicKey as RSAPublicKey, code)
 
@@ -157,24 +178,25 @@ class FakeTv(private val pingMs: Long) : AutoCloseable {
         val tls = tls(socket) { if (it.keyHash() !in paired) throw CertificateException("unknown phone") }
         open += socket
         fun send(message: FromTv) = synchronized(tls) { if (!silent) tls.outputStream.writeFrame(message.encode()) }
-        send(FromTv(configure = Configure(639, DeviceInfo(model = "Fake TV"))))
+        send(FromTv(configure = Configure(features, DeviceInfo(model = "Fake TV"))))
         var sequence = 0
         var reportsVolume = false
-        var active = false
+        var active = 0
         try {
             while (true) {
-                val message = ToTv.ADAPTER.decode(tls.inputStream.readFrame() ?: return)
+                val message = ToTv.ADAPTER.decode(tls.hear() ?: return)
                 if (silent) continue
                 when {
                     message.configure != null -> send(FromTv(features_ready = FeaturesReady()))
                     message.set_active != null -> {
-                        listens = message.set_active.features and 24 == 24
-                        val takesText = message.set_active.features and 4 != 0
+                        val isFirst = active == 0
+                        active = message.set_active.features
+                        listens = active and 24 == 24
+                        val takesText = active and 4 != 0
                         if (takesText && !this.takesText) send(FromTv(text_field = field))
                         this.takesText = takesText
-                        if (!active) {
-                            active = true
-                            reportsVolume = message.set_active.features and 64 != 0
+                        if (isFirst) {
+                            reportsVolume = active and 64 != 0
                             if (reportsVolume) send(FromTv(volume = volume))
                             send(FromTv(power = Power(screenOn)))
                             thread(isDaemon = true) {
@@ -199,7 +221,7 @@ class FakeTv(private val pingMs: Long) : AutoCloseable {
                     message.text_edit != null -> edits += message.text_edit
                     message.open_link != null -> links += message.open_link
                     message.ping_response != null -> pongs += message.ping_response.sequence
-                    message.key != null -> {
+                    message.key != null && active and 2 != 0 -> {
                         keys += message.key.key_code to message.key.direction
                         if (message.key.key_code == 25 && reportsVolume) {
                             volume = volume.copy(level = volume.level - 1)

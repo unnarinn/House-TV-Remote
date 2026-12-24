@@ -6,7 +6,9 @@ import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.houseremote.protocol.CODE_LENGTH
 import app.houseremote.protocol.DeviceInfo
+import app.houseremote.protocol.NotPairedException
 import app.houseremote.protocol.PAIRING_PORT
 import app.houseremote.protocol.Pairing
 import app.houseremote.protocol.REMOTE_PORT
@@ -18,15 +20,18 @@ import app.houseremote.protocol.TlsLink
 import app.houseremote.protocol.TooManyAttemptsException
 import app.houseremote.protocol.TvApp
 import app.houseremote.protocol.TvConnection
+import app.houseremote.protocol.WrongTvException
 import app.houseremote.protocol.keyHash
 import java.io.IOException
 import java.net.InetSocketAddress
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -39,12 +44,14 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** A paired TV and its connection. */
 class Tv(saved: SavedTv, val connection: TvConnection, @Volatile var host: String) {
@@ -57,8 +64,9 @@ class Tv(saved: SavedTv, val connection: TvConnection, @Volatile var host: Strin
     /** This TV as one that can be paired with. */
     fun toPair() = FoundTv(name, host, saved.id)
 
-    val isShield
-        get() = connection.model.orEmpty().startsWith("SHIELD")
+    /** Only the TV itself says it, so this waits a moment for one that is not connected yet. Null if it stays away. */
+    suspend fun isShield() =
+        withTimeoutOrNull(WAIT_FOR_TV_MS) { connection.model.filterNotNull().first().startsWith("SHIELD") }
 }
 
 /** What is open over the remote. */
@@ -101,8 +109,16 @@ val Panel?.isZoomedOut
 /** Why pairing with [tv] did not work. */
 data class Problem(val tv: FoundTv, val tooManyAttempts: Boolean)
 
-const val CODE_LENGTH = 6
 private const val PHONE_ID_LENGTH = 16
+
+/** As long as a key press is kept for a TV that is not connected. */
+private const val WAIT_FOR_TV_MS = 1_000L
+
+/** How long a TV may take to confirm a code. */
+private const val ANSWER_MS = 4_000L
+
+/** A Shield takes its code no longer than this. */
+private const val SHIELD_CODE_MS = 60_000L
 
 /** All paired TVs, the chosen one, the ones that can be added, and what is open over the remote. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -134,7 +150,8 @@ class Remotes(private val context: Context) {
     init {
         val before = saved.load()
         tvList.value = before.tvs.map(::connect)
-        choose(tvList.value.find { it.saved.key == before.current } ?: tvList.value.firstOrNull())
+        chosen.value = tvList.value.find { it.saved.key == before.current } ?: tvList.value.firstOrNull()
+        chosen.value?.connection?.select(true)
         wifi =
             Wifi(context) { network ->
                 online.value = network != null
@@ -174,10 +191,18 @@ class Remotes(private val context: Context) {
         scope.launch(Dispatchers.IO) { save() }
     }
 
-    /** One at a time, so that what is written last is the newest. */
+    /**
+     * One at a time, so that what is written last is the newest. On a phone without free storage nothing is written,
+     * and a change lasts until the app is closed.
+     */
     @Synchronized
-    private fun save() =
-        saved.save(SavedTvs(tvList.value.map { it.saved.copy(host = it.host) }, chosen.value?.saved?.key))
+    private fun save() {
+        try {
+            saved.save(SavedTvs(tvList.value.map { it.saved.copy(host = it.host) }, chosen.value?.saved?.key))
+        } catch (e: IOException) {
+            hops.add("Not saved: ${e.javaClass.simpleName}")
+        }
+    }
 
     private fun connect(tv: SavedTv): Tv {
         lateinit var made: Tv
@@ -187,13 +212,20 @@ class Remotes(private val context: Context) {
                 now = SystemClock::elapsedRealtime,
                 log = { hops.add("TV ${tvList.value.indexOf(made) + 1}: $it") },
             ) {
-                TlsLink.open(
-                    wifi.socket(),
-                    InetSocketAddress(made.host, REMOTE_PORT),
-                    saved.identity,
-                    tv.key,
-                    aboutThisPhone,
-                )
+                val host = made.host
+                try {
+                    TlsLink.open(
+                        wifi.socket(),
+                        InetSocketAddress(host, REMOTE_PORT),
+                        saved.identity,
+                        tv.key,
+                        aboutThisPhone,
+                    )
+                } catch (e: WrongTvException) {
+                    // Another TV may have this address now. The same TV with another key was reset and knows nobody.
+                    val there = foundTvs.value.singleOrNull { it.host == host }
+                    throw if (tv.id != null && there?.id == tv.id) NotPairedException(e) else e
+                }
             }
         made = Tv(tv, connection, tv.host)
         return made
@@ -227,10 +259,13 @@ class Remotes(private val context: Context) {
                 }
             }
 
-    /** Looks for TVs while the menu is open, and while a paired one cannot be reached: its address may be new. */
+    /**
+     * Looks for TVs while the menu is open, while a paired one cannot be reached, because its address may be new, and
+     * before the first one is paired, so that the menu has them when it opens.
+     */
     private suspend fun searchWhenNeeded() {
         val somethingMissing = tvList.flatMapLatest { list ->
-            if (list.isEmpty()) flowOf(false)
+            if (list.isEmpty()) flowOf(true)
             else combine(list.map { it.connection.status }) { states -> states.any { it == Status.Reconnecting } }
         }
         combine(visible, online, openPanel, somethingMissing) { visible, online, panel, missing ->
@@ -330,16 +365,13 @@ class Remotes(private val context: Context) {
             scope.launch(Dispatchers.IO) {
                 try {
                     val key =
-                        Pairing(saved.identity, phoneName, wifi.socket()).useUntilCancelled {
-                            start(InetSocketAddress(tv.host, PAIRING_PORT))
+                        Pairing(saved.identity, phoneName, wifi.socket()).useUntilCancelled { pairing ->
+                            pairing.start(InetSocketAddress(tv.host, PAIRING_PORT))
                             codes.tryReceive() // forgets a code typed for an earlier TV
                             onCode { it.copy(ready = true) }
-                            var key = finish(codes.receive())
-                            while (key == null) {
-                                onCode { it.copy(code = "", wrong = true) }
-                                key = finish(codes.receive())
-                            }
-                            key
+                            val answer = async { pairing.answer() } // fails too when the TV stops showing the code
+                            while (!pairing.send(codes.receive())) onCode { it.copy(code = "", wrong = true) }
+                            withTimeoutOrNull(ANSWER_MS) { answer.await() } ?: throw IOException("no answer")
                         }
                     ensureActive()
                     paired(tv, key)
@@ -356,11 +388,14 @@ class Remotes(private val context: Context) {
     /** Opens the apps of the TV on screen, on the phone. A Shield says itself which ones it has. */
     fun openApps() {
         val tv = chosen.value ?: return
+        val under = openPanel.value
         pairing?.cancel()
         pairing =
             scope.launch(Dispatchers.IO) {
                 val known = saved.apps(tv.saved)
-                if (known == null && !tv.isShield) {
+                val isShield = known != null || (tv.isShield() ?: return@launch)
+                if (chosen.value !== tv || openPanel.value != under) return@launch // something else was touched
+                if (!isShield) {
                     openPanel.value = Panel.Apps(tv, WellKnownApps, pass = null)
                     return@launch
                 }
@@ -369,7 +404,7 @@ class Remotes(private val context: Context) {
                 onShield(before) { pass ->
                     val apps = list()
                     saved.save(tv.saved, SavedApps(pass, apps))
-                    openPanel.value = Panel.Apps(tv, apps, pass)
+                    follow(Panel.Apps(tv, apps, pass), tv)
                 }
             }
     }
@@ -378,28 +413,49 @@ class Remotes(private val context: Context) {
     fun start(app: TvApp) {
         val panel = openPanel.value as? Panel.Apps ?: return
         closePanel()
-        if (panel.pass == null) panel.tv.connection.openApp(app.id)
-        else pairing = scope.launch(Dispatchers.IO) { onShield(panel) { start(app.id) } }
+        if (panel.pass == null) {
+            panel.tv.connection.openApp(app.id)
+        } else {
+            pairing =
+                scope.launch(Dispatchers.IO) {
+                    onShield(panel) {
+                        start(app.id)
+                        onCode { null }
+                    }
+                }
+        }
+    }
+
+    /**
+     * Opens [panel] where another one about the apps of [tv] is or was. Ends the coroutine that wanted to when its user
+     * has gone on to something else.
+     */
+    private suspend fun follow(panel: Panel, tv: Tv) {
+        currentCoroutineContext().ensureActive()
+        val now = openPanel.value
+        if (chosen.value !== tv || !(now == null || now is Panel.Apps || now is Panel.Code))
+            throw CancellationException("something else is open")
+        openPanel.value = panel
     }
 
     /** Does [work] on the Shield of [panel]. When it does not know this phone, a code has to be typed first. */
-    private suspend fun onShield(panel: Panel.Apps, work: ShieldApps.(ShieldPass) -> Unit) {
+    private suspend fun onShield(panel: Panel.Apps, work: suspend ShieldApps.(ShieldPass) -> Unit) {
         val address = InetSocketAddress(panel.tv.host, SHIELD_APPS_PORT)
         var pass = panel.pass
         var isDone = false
         try {
             while (!isDone) {
-                ShieldApps(wifi.socket()).useUntilCancelled {
+                ShieldApps(wifi.socket()).useUntilCancelled { shield ->
                     val known = pass
-                    val isLetIn = open(address, phoneName, known)
+                    val isLetIn = shield.open(address, phoneName, known)
                     when {
                         known == null -> {
-                            val new = newPass(panel.tv)
+                            val new = shield.newPass(panel.tv)
                             saved.save(panel.tv.saved, SavedApps(new, panel.apps))
                             pass = new
                         }
                         isLetIn -> {
-                            work(known)
+                            shield.work(known)
                             isDone = true
                         }
                         else -> pass = null
@@ -409,44 +465,58 @@ class Remotes(private val context: Context) {
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive()
             hops.add("Apps of a Shield: ${e.javaClass.simpleName}")
-            openPanel.value = panel.copy(failed = true)
+            follow(panel.copy(pass = pass ?: panel.pass, failed = true), panel.tv)
         }
     }
 
     private suspend fun ShieldApps.newPass(tv: Tv): ShieldPass {
-        openPanel.value = Panel.Code(tv.toPair(), forApps = true)
+        follow(Panel.Code(tv.toPair(), forApps = true), tv)
+        val phone = saved.identity.certificate.keyHash().take(PHONE_ID_LENGTH)
         while (true) {
             showCode()
             codes.tryReceive() // forgets a code typed for an earlier TV
             onCode { it.copy(ready = true) }
-            finish(codes.receive(), phone = saved.identity.certificate.keyHash().take(PHONE_ID_LENGTH))?.let {
-                return it
-            }
-            onCode { it.copy(code = "", ready = false, wrong = true) }
+            val code = withTimeoutOrNull(SHIELD_CODE_MS) { codes.receive() }
+            if (code != null)
+                finish(code, phone)?.let {
+                    return it
+                }
+            onCode { it.copy(code = "", ready = false, wrong = code != null) }
+            visible.first { it } // no new code on the TV while nobody looks at the phone
         }
     }
 
-    private fun onCode(change: (Panel.Code) -> Panel) = openPanel.update {
+    private fun onCode(change: (Panel.Code) -> Panel?) = openPanel.update {
         if (it is Panel.Code) change(it) else it
     }
 
     private fun paired(tv: FoundTv, key: String) {
         val known = tvList.value.find { it.saved.key == key }
-        val added =
-            known
-                ?: connect(SavedTv(key, tv.name, tv.host, tv.id, freeColor())).also { new ->
-                    tvList.update { it + new }
-                }
-        added.host = tv.host
-        if (known == null) {
-            if (online.value) added.connection.networkFound()
-            if (visible.value) added.connection.show()
-        } else {
-            added.connection.paired()
-        }
-        choose(added)
+        known?.host = tv.host
+        known?.connection?.paired()
+        choose(known ?: add(tv, key))
         scope.launch(Dispatchers.IO) { save() }
         openPanel.value = null
+    }
+
+    /** A TV that was reset has another key than before. It keeps its place, its name and its colour here. */
+    private fun add(tv: FoundTv, key: String): Tv {
+        val reset =
+            tvList.value.find {
+                tv.id != null && it.saved.id == tv.id && it.connection.status.value == Status.NotPaired
+            }
+        val new =
+            connect(
+                reset?.saved?.copy(key = key, host = tv.host) ?: SavedTv(key, tv.name, tv.host, tv.id, freeColor()),
+            )
+        tvList.update { list -> if (reset == null) list + new else list.map { if (it === reset) new else it } }
+        if (reset != null) {
+            reset.connection.close()
+            saved.forgetApps(reset.saved)
+        }
+        if (online.value) new.connection.networkFound()
+        if (visible.value) new.connection.show()
+        return new
     }
 
     /** The first colour that the fewest TVs have. */
@@ -466,18 +536,19 @@ class Remotes(private val context: Context) {
 }
 
 /** Only closing a socket stops a blocked read, so cancelling does that. */
-private suspend fun <S : AutoCloseable, T> S.useUntilCancelled(work: suspend S.() -> T): T = coroutineScope {
-    val hangUp =
-        launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                awaitCancellation()
-            } finally {
-                close()
+private suspend fun <S : AutoCloseable, T> S.useUntilCancelled(work: suspend CoroutineScope.(S) -> T): T =
+    coroutineScope {
+        val hangUp =
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    close()
+                }
             }
+        try {
+            work(this@useUntilCancelled)
+        } finally {
+            hangUp.cancel()
         }
-    try {
-        work()
-    } finally {
-        hangUp.cancel()
     }
-}

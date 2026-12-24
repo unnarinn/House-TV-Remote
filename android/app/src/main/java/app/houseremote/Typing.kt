@@ -48,6 +48,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import app.houseremote.protocol.TvConnection
 import app.houseremote.protocol.TvField
+import app.houseremote.protocol.Writing
 
 /** One dot for each letter, so that the cursor keeps its place. */
 private val Dots = OutputTransformation { for (letter in 0 until length) replace(letter, letter + 1, "•") }
@@ -70,7 +71,8 @@ fun BoxScope.TypingBar(field: TvField?, tint: Color, connection: TvConnection?, 
         val text = remember { TextFieldState() }
         LaunchedEffect(field) {
             if (field == null) return@LaunchedEffect
-            text.setTextAndPlaceCursorAtEnd(field.text)
+            // Not the text of the field: Android may be building the screen anew in the middle of a word.
+            text.setTextAndPlaceCursorAtEnd(connection?.typed.orEmpty())
             snapshotFlow { text.text.toString() }.collect { connection?.write(field, it) }
         }
         ClosesWithTheKeyboard(close)
@@ -129,12 +131,14 @@ private fun ClosesWithTheKeyboard(close: () -> Unit) {
 /** The phone's keyboard for this field: its letters, and what stands on its Enter key. */
 private fun TvField.keyboard() =
     KeyboardOptions(
+        autoCorrectEnabled = writing == Writing.Words,
         keyboardType =
-            when {
-                isNumber && isSecret -> KeyboardType.NumberPassword
-                isNumber -> KeyboardType.Number
-                isSecret -> KeyboardType.Password
-                else -> KeyboardType.Text
+            when (writing) {
+                Writing.Words -> KeyboardType.Text
+                Writing.Exact -> if (isSecret) KeyboardType.Password else KeyboardType.PasswordVisible
+                Writing.Email -> KeyboardType.Email
+                Writing.Link -> KeyboardType.Uri
+                Writing.Number -> if (isSecret) KeyboardType.NumberPassword else KeyboardType.Number
             },
         imeAction =
             when (action) {
@@ -144,6 +148,6 @@ private fun TvField.keyboard() =
                 EditorInfo.IME_ACTION_NEXT -> ImeAction.Next
                 EditorInfo.IME_ACTION_DONE -> ImeAction.Done
                 EditorInfo.IME_ACTION_PREVIOUS -> ImeAction.Previous
-                else -> ImeAction.Default
+                else -> ImeAction.Done
             },
     )

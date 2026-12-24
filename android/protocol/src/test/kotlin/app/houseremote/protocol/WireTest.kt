@@ -13,17 +13,17 @@ import java.security.spec.RSAPublicKeySpec
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLProtocolException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import okio.ByteString.Companion.toByteString
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -52,7 +52,8 @@ class WireTest {
     private fun pairedPhone() = phone.also { me ->
         Pairing(me, "Phone", Socket()).use {
             it.start(tv.pairingAddress)
-            assertEquals(tv.keyHash, it.finish(tv.code!!))
+            assertTrue(it.send(tv.code!!))
+            assertEquals(tv.keyHash, it.answer())
         }
     }
 
@@ -124,9 +125,26 @@ class WireTest {
             it.start(tv.pairingAddress)
             val code = tv.code!!
             val typo = "%02X".format(code.take(2).toInt(16) xor 1) + code.drop(2)
-            assertNull(it.finish(typo))
-            assertNotNull(it.finish(code))
+            assertFalse(it.send(typo))
+            assertTrue(it.send(code))
+            assertEquals(tv.keyHash, it.answer())
         }
+    }
+
+    /** The bytes are from people who read them off real TVs. */
+    @Test
+    fun `pairing and keys are written as real TVs read them`() = runBlocking {
+        val link = open(pairedPhone())
+        link.listen(Ears())
+        link.send(24, Press.Down)
+        until { tv.keys.isNotEmpty() }
+        val expected =
+            listOf(
+                listOf(8, 2, 16, 200, 1, 162, 1, 8, 10, 4, 8, 3, 16, 6, 24, 1),
+                listOf(8, 2, 16, 200, 1, 242, 1, 8, 10, 4, 8, 3, 16, 6, 16, 1),
+                listOf(82, 4, 8, 24, 16, 1),
+            )
+        for (message in expected) assertTrue("$message", message.map { it.toByte() } in tv.heard)
     }
 
     @Test
@@ -226,7 +244,7 @@ class WireTest {
         assertFalse(tv.takesText)
         link.setTyping(true)
         until { fields.isNotEmpty() }
-        assertEquals(TvField(1, 4, "du", "Search", action = 3, isNumber = false, isSecret = false), fields.single())
+        assertEquals(TvField(1, 4, "du", "Search", action = 3, Writing.Words, isSecret = false), fields.single())
         link.startVoice(-1)
         link.stopVoice(-1)
         link.write(1, 4, Change(2, 2, "ne"))
@@ -252,6 +270,7 @@ class WireTest {
     @Test
     fun `a TV that cannot listen ends it, and the connection stays`() = runBlocking {
         val link = open(pairedPhone())
+        assertTrue(link.canListen)
         val heard = CopyOnWriteArrayList<String>()
         link.listen(
             object : Ears() {
@@ -272,16 +291,34 @@ class WireTest {
         assertEquals(listOf("ended null"), heard)
     }
 
+    /** 615 is what TVs without voice say. */
+    @Test
+    fun `a TV that does not offer to listen is known by that`() = runBlocking {
+        tv.features = 615
+        assertFalse(open(pairedPhone()).canListen)
+    }
+
     @Test
     fun `a phone the TV does not know is told so`() {
         assertThrows(NotPairedException::class.java) { runBlocking { open(phone) } }
     }
 
+    /** The words are Android's own. The computer that runs the other tests says it differently. */
+    @Test
+    fun `a refusal is recognised in what Android says, also inside another error`() {
+        val refusal = SSLProtocolException("Read error: SSLV3_ALERT_CERTIFICATE_UNKNOWN (external/boringssl)")
+        val handshake = SSLHandshakeException("Handshake failed").initCause(refusal)
+        val other = SSLHandshakeException("Failure in SSL library: SSLV3_ALERT_HANDSHAKE_FAILURE")
+        assertEquals(
+            listOf(true, true, false),
+            listOf(refusal, handshake, other).map { it.isRejectedCertificate() },
+        )
+    }
+
     @Test
     fun `another TV at the same address is refused, and that does not count as not paired`() {
         val me = pairedPhone()
-        val error = assertThrows(Exception::class.java) { runBlocking { open(me, key = "00") } }
-        assertFalse(error is NotPairedException)
+        assertThrows(WrongTvException::class.java) { runBlocking { open(me, key = "00") } }
     }
 
     @Test
@@ -293,7 +330,7 @@ class WireTest {
             async(Dispatchers.Default) {
                 TlsLink.open(socket, tv.remoteAddress, me, tv.keyHash, DeviceInfo())
             }
-        delay(500)
+        until { tv.isConnected }
         attempt.cancel()
         assertThrows(CancellationException::class.java) { runBlocking { attempt.await() } }
         assertTrue(socket.isClosed)

@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -168,6 +169,7 @@ fun AppSettings(panel: Panel.AppSettings?, button: Rect, remotes: Remotes) {
     if (open == 0f && panel == null) return
     var last by remember { mutableStateOf(Panel.AppSettings()) }
     if (panel != null) last = panel // what is on the page while it closes
+    val spoken = stringResource(R.string.app_settings)
     Box(
         Modifier.fillMaxSize()
             .graphicsLayer {
@@ -176,6 +178,7 @@ fun AppSettings(panel: Panel.AppSettings?, button: Rect, remotes: Remotes) {
                 alpha = (open / SOLID_AFTER).coerceAtMost(1f)
             }
             .background(look.screen)
+            .semantics { paneTitle = spoken }
             .pointerInput(Unit) { detectTapGestures {} }, // what is behind the page gets no touches
         Alignment.TopCenter,
     ) {

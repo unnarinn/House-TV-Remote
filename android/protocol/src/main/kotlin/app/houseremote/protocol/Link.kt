@@ -17,6 +17,7 @@ private const val KEYS = 2
 private const val TYPING = 4
 private const val VOICE = 8
 private const val PUSH_TO_TALK = 16
+private const val LISTENING = VOICE or PUSH_TO_TALK
 private const val POWER = 32
 private const val VOLUME = 64
 private const val LINKS = 512
@@ -75,6 +76,9 @@ interface Link {
     /** Null until the TV has said something about it. */
     val volume: Volume?
 
+    /** Whether the TV can listen to this phone. One that cannot may close the connection when it is asked to. */
+    val canListen: Boolean
+
     /** Starts reporting. Until then nothing that arrives is lost. */
     fun listen(listener: LinkListener)
 
@@ -112,6 +116,8 @@ private constructor(
     override val screenOn: Boolean,
     override val volume: Volume?,
 ) : Link {
+
+    override val canListen = features and LISTENING == LISTENING
 
     private val outgoing = LinkedBlockingQueue<ToTv>()
     private var active = features.untilUsed()
@@ -155,7 +161,7 @@ private constructor(
     }
 
     override fun startVoice(session: Int) {
-        activate(VOICE or PUSH_TO_TALK, on = true)
+        activate(LISTENING, on = true)
         outgoing += ToTv(voice_begin = VoiceBegin(session, VOICE_RATE, ONE_CHANNEL, SIXTEEN_BITS))
     }
 
@@ -165,7 +171,7 @@ private constructor(
 
     override fun stopVoice(session: Int?) {
         if (session != null) outgoing += ToTv(voice_end = VoiceEnd(session))
-        activate(VOICE or PUSH_TO_TALK, on = false)
+        activate(LISTENING, on = false)
     }
 
     override fun setTyping(on: Boolean) = activate(TYPING, on)
@@ -196,7 +202,10 @@ private constructor(
     }
 
     companion object {
-        /** Cancelling closes the socket, because that is the only thing that stops a blocked read. */
+        /**
+         * Cancelling closes the socket, because that is the only thing that stops a blocked read. Fails with
+         * [NotPairedException] or [WrongTvException] when that is what the TV's answer means.
+         */
         suspend fun open(
             socket: Socket,
             address: InetSocketAddress,
@@ -249,17 +258,21 @@ private constructor(
                 TlsLink(tls, features, model, screenOn, volume)
             } catch (e: Exception) {
                 socket.close()
-                throw if (e.isRejectedCertificate()) NotPairedException(e) else e
+                throw when {
+                    e.isRejectedCertificate() -> NotPairedException(e)
+                    e.causes().any { it is WrongTvException } -> WrongTvException()
+                    else -> e
+                }
             }
 
-        private const val WANTED = PING or KEYS or TYPING or VOICE or PUSH_TO_TALK or POWER or VOLUME or LINKS
+        private const val WANTED = PING or KEYS or TYPING or LISTENING or POWER or VOLUME or LINKS
 
         /**
          * Voice and typing have to be announced at the start, but are active only while they are used. Otherwise the TV
          * would take this phone for its microphone when the button on its own remote is pressed, and some TVs would
          * keep their own keyboard away.
          */
-        private fun Int.untilUsed() = this and (TYPING or VOICE or PUSH_TO_TALK).inv()
+        private fun Int.untilUsed() = this and (TYPING or LISTENING).inv()
 
         private fun VolumeState.read() = if (control == KNOWN) Volume(level, max, muted) else Volume(0, 0, muted)
 
