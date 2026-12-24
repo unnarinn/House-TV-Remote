@@ -8,6 +8,11 @@ message ToTv {
   SetActive set_active = 2;
   PingResponse ping_response = 9;
   KeyInject key = 10;
+  TextEdit text_edit = 21;
+  VoiceBegin voice_begin = 30;
+  bytes voice_sound = 31;  // the bare samples
+  VoiceEnd voice_end = 32;
+  OpenLink open_link = 90;
 }
 
 message FromTv {
@@ -15,7 +20,11 @@ message FromTv {
   FeaturesReady features_ready = 2;
   TvError error = 3;
   PingRequest ping = 8;
+  FieldReport text_field = 20;
+  TextReport text = 22;
+  VoiceEnd voice_end = 31;  // the TV has heard enough
   Power power = 40;
+  VolumeState volume = 50;
 }
 
 message Configure {
@@ -53,6 +62,77 @@ message PingResponse {
 message KeyInject {
   int32 key_code = 1;
   int32 direction = 2;  // 1 down, 2 up, 3 tap
+}
+
+// The app on the TV's screen, and its text field when one is open.
+message FieldReport {
+  Editor editor = 1;
+  TextState text = 2;
+}
+
+// What Android's EditorInfo says about a text field.
+message Editor {
+  int32 id = 1;
+  int32 input_type = 2;  // 0 when no field is open
+  int32 ime_options = 3;
+  string hint = 10;
+}
+
+message TextState {
+  int32 counter = 1;  // goes up with each change
+  string text = 2;
+}
+
+message TextReport {
+  bool by_phone = 1;
+  TextState text = 2;
+}
+
+message TextEdit {
+  int32 field_id = 1;
+  int32 counter = 2;  // the newest one that the phone knows
+  repeated Edit edits = 3;
+}
+
+// One of the two.
+message Edit {
+  Change change = 2;
+  FieldAction action = 5;
+}
+
+// Puts text in place of what is between start and end, counted in UTF-16 units.
+message Change {
+  int32 start = 1;
+  int32 end = 2;
+  string text = 3;
+}
+
+message FieldAction {
+  int32 action = 1;
+}
+
+message VoiceBegin {
+  int32 session_id = 1;  // below zero when the phone starts it by itself
+  int32 sample_rate = 10;
+  int32 channels = 11;  // 16 is one channel
+  int32 format = 12;  // 2 is 16 bits a sample, low byte first
+}
+
+message VoiceEnd {
+  int32 session_id = 1;
+}
+
+message VolumeState {
+  int32 control = 4;  // 0 none, 1 only up and down, 2 the TV knows its level
+  int32 max = 6;
+  int32 level = 7;
+  bool muted = 8;
+}
+
+message OpenLink {
+  string link = 1;
+  string handler = 2;  // the app on the TV that gets the link
+  bool store_if_missing = 3;
 }
 
 message Power {

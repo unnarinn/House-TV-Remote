@@ -8,12 +8,33 @@ import javax.net.ssl.SSLSocket
 import kotlin.concurrent.thread
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import okio.ByteString.Companion.toByteString
 
 const val REMOTE_PORT = 6466
 
 private const val PING = 1
 private const val KEYS = 2
+private const val TYPING = 4
+private const val VOICE = 8
+private const val PUSH_TO_TALK = 16
 private const val POWER = 32
+private const val VOLUME = 64
+private const val LINKS = 512
+
+/** The TV's own word for "I know how loud I am". */
+private const val KNOWN = 2
+
+/** The TV could not start listening. Every other error closes the connection. */
+private const val VOICE_REFUSED = 8
+
+/** Samples in a second of what is said to the TV. They are 16 bits each, low byte first, in one channel. */
+const val VOICE_RATE = 16_000
+private const val ONE_CHANNEL = 16
+private const val SIXTEEN_BITS = 2
+
+/** The Play Store on the TV starts the app that this link names. */
+private const val OPEN_APP = "https://play.google.com/apps/launch?id="
+private const val PLAY_STORE = "com.android.vending"
 
 /** The TV ignores keys sent in the first milliseconds after it says it is ready. */
 private const val SETTLE_MS = 100L
@@ -24,30 +45,76 @@ enum class Press(internal val wire: Int) {
     Tap(3),
 }
 
+/** How loud a TV is. [max] is 0 when the TV does not know, as when a soundbar plays the sound. */
+data class Volume(val level: Int, val max: Int, val muted: Boolean)
+
 /** What an open link reports. Called from the link's own threads. */
 interface LinkListener {
-    /** The TV sent something. [screenOn] is set when it was the power state. */
-    fun heard(screenOn: Boolean?)
+    /** The TV sent something. [screenOn] is set when it was the power state, [volume] when it was the volume. */
+    fun heard(screenOn: Boolean?, volume: Volume?)
+
+    /** The TV stopped listening to [session], or to the newest one when it is null. */
+    fun voiceEnded(session: Int?)
+
+    /** Another text field is open on the TV, or none. Said only while typing is on. */
+    fun fieldOpened(field: TvField?)
+
+    /** What is in the open field now. [byPhone] when this phone wrote it. */
+    fun textChanged(counter: Int, text: String, byPhone: Boolean)
 
     fun closed()
 }
 
 /** One open connection to a TV that is ready for keys. */
 interface Link {
+    /** Such as "SHIELD Android TV". */
+    val model: String
+
     val screenOn: Boolean
+
+    /** Null until the TV has said something about it. */
+    val volume: Volume?
 
     /** Starts reporting. Until then nothing that arrives is lost. */
     fun listen(listener: LinkListener)
 
     fun send(keyCode: Int, press: Press)
 
+    /** The TV starts to listen. [session] is below zero and new each time. */
+    fun startVoice(session: Int)
+
+    fun sendVoice(samples: ByteArray)
+
+    /** [session] is null when the TV has already ended it. */
+    fun stopVoice(session: Int?)
+
+    /** While it is on, the TV tells about its text fields and takes text. */
+    fun setTyping(on: Boolean)
+
+    /** [counter] is the newest one that the TV said for this field. */
+    fun write(field: Int, counter: Int, change: Change)
+
+    /** Does what Enter does in this field. */
+    fun enter(field: Int, counter: Int, action: Int)
+
+    /** Opens the app with the package name [id], or its page in the TV's Play Store when the TV does not have it. */
+    fun openApp(id: String)
+
     fun close()
 }
 
 /** A [Link] over the network. */
-class TlsLink private constructor(private val tls: SSLSocket, override val screenOn: Boolean) : Link {
+class TlsLink
+private constructor(
+    private val tls: SSLSocket,
+    private val features: Int,
+    override val model: String,
+    override val screenOn: Boolean,
+    override val volume: Volume?,
+) : Link {
 
     private val outgoing = LinkedBlockingQueue<ToTv>()
+    private var active = features.untilUsed()
 
     @Volatile private var closed = false
 
@@ -68,7 +135,13 @@ class TlsLink private constructor(private val tls: SSLSocket, override val scree
                 while (true) {
                     val message = tls.inputStream.readMessage()
                     message.ping?.let { outgoing += ToTv(ping_response = PingResponse(it.sequence)) }
-                    listener.heard(message.power?.screen_on)
+                    listener.heard(message.power?.screen_on, message.volume?.read())
+                    message.voice_end?.let { listener.voiceEnded(it.session_id) }
+                    if (message.error?.code == VOICE_REFUSED) listener.voiceEnded(null)
+                    message.text_field?.let { listener.fieldOpened(it.read()) }
+                    message.text?.let {
+                        listener.textChanged(it.text?.counter ?: 0, it.text?.text.orEmpty(), it.by_phone)
+                    }
                 }
             } catch (_: IOException) {
                 close()
@@ -79,6 +152,39 @@ class TlsLink private constructor(private val tls: SSLSocket, override val scree
 
     override fun send(keyCode: Int, press: Press) {
         outgoing += ToTv(key = KeyInject(keyCode, press.wire))
+    }
+
+    override fun startVoice(session: Int) {
+        activate(VOICE or PUSH_TO_TALK, on = true)
+        outgoing += ToTv(voice_begin = VoiceBegin(session, VOICE_RATE, ONE_CHANNEL, SIXTEEN_BITS))
+    }
+
+    override fun sendVoice(samples: ByteArray) {
+        outgoing += ToTv(voice_sound = samples.toByteString())
+    }
+
+    override fun stopVoice(session: Int?) {
+        if (session != null) outgoing += ToTv(voice_end = VoiceEnd(session))
+        activate(VOICE or PUSH_TO_TALK, on = false)
+    }
+
+    override fun setTyping(on: Boolean) = activate(TYPING, on)
+
+    private fun activate(parts: Int, on: Boolean) {
+        active = if (on) active or (features and parts) else active and parts.inv()
+        outgoing += ToTv(set_active = SetActive(active))
+    }
+
+    override fun write(field: Int, counter: Int, change: Change) = edit(field, counter, Edit(change = change))
+
+    override fun enter(field: Int, counter: Int, action: Int) = edit(field, counter, Edit(action = FieldAction(action)))
+
+    private fun edit(field: Int, counter: Int, edit: Edit) {
+        outgoing += ToTv(text_edit = TextEdit(field, counter, listOf(edit)))
+    }
+
+    override fun openApp(id: String) {
+        outgoing += ToTv(open_link = OpenLink(OPEN_APP + id, PLAY_STORE, store_if_missing = true))
     }
 
     /** Saying goodbye to a dead connection can block, so it happens on its own thread. */
@@ -118,29 +224,44 @@ class TlsLink private constructor(private val tls: SSLSocket, override val scree
             try {
                 val tls = openTls(socket, address, identity, tvKey)
                 var features = 0
+                var model = ""
                 var screenOn: Boolean? = null
+                var volume: Volume? = null
                 while (screenOn == null) {
                     val message = tls.inputStream.readMessage()
                     val answer =
                         when {
                             message.configure != null -> {
-                                features = message.configure.features and (PING or KEYS or POWER)
+                                features = message.configure.features and WANTED
+                                model = message.configure.device?.model.orEmpty()
                                 ToTv(configure = Configure(features, app))
                             }
-                            message.features_ready != null -> ToTv(set_active = SetActive(features))
+                            message.features_ready != null -> ToTv(set_active = SetActive(features.untilUsed()))
                             message.ping != null -> ToTv(ping_response = PingResponse(message.ping.sequence))
                             else -> null
                         }
                     answer?.let { tls.outputStream.writeFrame(it.encode()) }
                     screenOn = message.power?.screen_on
+                    message.volume?.let { volume = it.read() }
                 }
                 Thread.sleep(SETTLE_MS)
                 tls.soTimeout = 0
-                TlsLink(tls, screenOn)
+                TlsLink(tls, features, model, screenOn, volume)
             } catch (e: Exception) {
                 socket.close()
                 throw if (e.isRejectedCertificate()) NotPairedException(e) else e
             }
+
+        private const val WANTED = PING or KEYS or TYPING or VOICE or PUSH_TO_TALK or POWER or VOLUME or LINKS
+
+        /**
+         * Voice and typing have to be announced at the start, but are active only while they are used. Otherwise the TV
+         * would take this phone for its microphone when the button on its own remote is pressed, and some TVs would
+         * keep their own keyboard away.
+         */
+        private fun Int.untilUsed() = this and (TYPING or VOICE or PUSH_TO_TALK).inv()
+
+        private fun VolumeState.read() = if (control == KNOWN) Volume(level, max, muted) else Volume(0, 0, muted)
 
         private fun java.io.InputStream.readMessage(): FromTv =
             FromTv.ADAPTER.decode(readFrame() ?: throw IOException("the TV closed the connection"))

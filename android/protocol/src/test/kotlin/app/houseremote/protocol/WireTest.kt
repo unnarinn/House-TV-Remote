@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import okio.ByteString.Companion.toByteString
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -27,6 +28,19 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+/** Hears everything and does nothing. */
+private open class Ears : LinkListener {
+    override fun heard(screenOn: Boolean?, volume: Volume?) = Unit
+
+    override fun voiceEnded(session: Int?) = Unit
+
+    override fun fieldOpened(field: TvField?) = Unit
+
+    override fun textChanged(counter: Int, text: String, byPhone: Boolean) = Unit
+
+    override fun closed() = Unit
+}
 
 /** Framing, pairing and one connection, over real sockets and real encryption. */
 class WireTest {
@@ -127,11 +141,12 @@ class WireTest {
     fun `a paired phone sends keys, answers pings and hears the power state`() = runBlocking {
         val link = open(Identity.load(pairedPhone().keyBytes, phone.certificateBytes))
         assertTrue(link.screenOn)
+        assertEquals("Fake TV", link.model)
         val power = CopyOnWriteArrayList<Boolean>()
         val closed = CountDownLatch(1)
         link.listen(
-            object : LinkListener {
-                override fun heard(screenOn: Boolean?) {
+            object : Ears() {
+                override fun heard(screenOn: Boolean?, volume: Volume?) {
                     screenOn?.let { power += it }
                 }
 
@@ -147,6 +162,114 @@ class WireTest {
         assertEquals(listOf(false), power)
         tv.hangUp()
         assertTrue(closed.await(3, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `the TV's volume is known from the start and after each change`() = runBlocking {
+        val link = open(pairedPhone())
+        assertEquals(Volume(level = 5, max = 15, muted = false), link.volume)
+        val heard = CopyOnWriteArrayList<Volume>()
+        link.listen(
+            object : Ears() {
+                override fun heard(screenOn: Boolean?, volume: Volume?) {
+                    volume?.let { heard += it }
+                }
+            },
+        )
+        link.send(25, Press.Tap)
+        until { heard.isNotEmpty() }
+        assertEquals(listOf(Volume(level = 4, max = 15, muted = false)), heard)
+    }
+
+    @Test
+    fun `a level from a TV that does not know it is not believed`() = runBlocking {
+        tv.volume = VolumeState(control = 1, max = 100, level = 40)
+        assertEquals(0, open(pairedPhone()).volume?.max)
+    }
+
+    @Test
+    fun `what is said reaches the TV unchanged, and the TV listens only then`() = runBlocking {
+        val link = open(pairedPhone())
+        val ended = CopyOnWriteArrayList<Int?>()
+        link.listen(
+            object : Ears() {
+                override fun voiceEnded(session: Int?) {
+                    ended += session
+                }
+            },
+        )
+        assertFalse(tv.listens)
+        val samples = byteArrayOf(8, 1, 0, -128)
+        link.startVoice(-1)
+        link.sendVoice(samples)
+        until { tv.voice.size == 2 }
+        assertTrue(tv.listens)
+        link.stopVoice(-1)
+        until { ended.isNotEmpty() && !tv.listens }
+        assertEquals(listOf(VoiceBegin(-1, 16_000, 16, 2), samples.toByteString(), VoiceEnd(-1)), tv.voice)
+        assertEquals(listOf(-1), ended)
+    }
+
+    /** The numbers are what Stremio's search said on Google's TV emulator. */
+    @Test
+    fun `a text field is read, written and entered, also after something was said`() = runBlocking {
+        tv.field = FieldReport(Editor(1, 0x10001, 0x10000003, "Search"), TextState(4, "du"))
+        val link = open(pairedPhone())
+        val fields = CopyOnWriteArrayList<TvField?>()
+        link.listen(
+            object : Ears() {
+                override fun fieldOpened(field: TvField?) {
+                    fields += field
+                }
+            },
+        )
+        assertFalse(tv.takesText)
+        link.setTyping(true)
+        until { fields.isNotEmpty() }
+        assertEquals(TvField(1, 4, "du", "Search", action = 3, isNumber = false, isSecret = false), fields.single())
+        link.startVoice(-1)
+        link.stopVoice(-1)
+        link.write(1, 4, Change(2, 2, "ne"))
+        link.enter(1, 4, 3)
+        until { tv.edits.size == 2 }
+        assertTrue(tv.takesText)
+        val sent = listOf(Edit(change = Change(2, 2, "ne")), Edit(action = FieldAction(3)))
+        assertEquals(sent.map { TextEdit(1, 4, listOf(it)) }, tv.edits)
+        link.setTyping(false)
+        until { !tv.takesText }
+    }
+
+    @Test
+    fun `an app is opened by a link that the TV's Play Store understands`() = runBlocking {
+        val phone = open(pairedPhone())
+        phone.listen(Ears())
+        phone.openApp("com.stremio.one")
+        until { tv.links.isNotEmpty() }
+        val link = OpenLink("https://play.google.com/apps/launch?id=com.stremio.one", "com.android.vending", true)
+        assertEquals(link, tv.links.single())
+    }
+
+    @Test
+    fun `a TV that cannot listen ends it, and the connection stays`() = runBlocking {
+        val link = open(pairedPhone())
+        val heard = CopyOnWriteArrayList<String>()
+        link.listen(
+            object : Ears() {
+                override fun voiceEnded(session: Int?) {
+                    heard += "ended $session"
+                }
+
+                override fun closed() {
+                    heard += "closed"
+                }
+            },
+        )
+        tv.refusesVoice = true
+        link.startVoice(-1)
+        until { heard.isNotEmpty() }
+        link.send(19, Press.Tap)
+        until { tv.keys.isNotEmpty() }
+        assertEquals(listOf("ended null"), heard)
     }
 
     @Test

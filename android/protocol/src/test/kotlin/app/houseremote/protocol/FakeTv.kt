@@ -17,6 +17,27 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
 import kotlin.concurrent.thread
 
+/** The TV's side of an encrypted connection. [check] throws for a phone that it does not know. */
+fun serveTls(socket: Socket, identity: Identity, check: (X509Certificate) -> Unit): SSLSocket {
+    val store =
+        KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+            load(null)
+            setKeyEntry("tv", identity.key, CharArray(0), arrayOf(identity.certificate))
+        }
+    val keys =
+        KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, CharArray(0)) }
+    val trust =
+        object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = check(chain[0])
+
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = Unit
+
+            override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
+        }
+    val context = SSLContext.getInstance("TLS").apply { init(keys.keyManagers, arrayOf(trust), null) }
+    return (context.socketFactory.createSocket(socket, null, false) as SSLSocket).apply { useClientMode = false }
+}
+
 /** A TV that speaks both ports with real encryption. Only this computer can reach it. */
 class FakeTv(private val pingMs: Long) : AutoCloseable {
 
@@ -36,9 +57,24 @@ class FakeTv(private val pingMs: Long) : AutoCloseable {
 
     val keys = CopyOnWriteArrayList<Pair<Int, Int>>()
     val pongs = CopyOnWriteArrayList<Int>()
+    val links = CopyOnWriteArrayList<OpenLink>()
+
+    val edits = CopyOnWriteArrayList<TextEdit>()
+
+    /** Told to a phone that turns typing on. */
+    @Volatile var field = FieldReport()
+    @Volatile var takesText = false
+
+    /** What was said to it, and the messages before and after. */
+    val voice = CopyOnWriteArrayList<Any>()
+
+    /** Whether the phone that spoke last can be listened to. */
+    @Volatile var listens = false
+    @Volatile var refusesVoice = false
 
     @Volatile var code: String? = null
     @Volatile var screenOn = true
+    @Volatile var volume = VolumeState(control = 2, max = 15, level = 5)
 
     /** Accepts connections but never starts encryption, as a TV does after too many codes. */
     @Volatile var makesPairingWait = false
@@ -77,29 +113,11 @@ class FakeTv(private val pingMs: Long) : AutoCloseable {
             } catch (_: IOException) {}
         }
 
-    private fun tls(socket: Socket, check: (X509Certificate) -> Unit): SSLSocket {
-        val store =
-            KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-                load(null)
-                setKeyEntry("tv", identity.key, CharArray(0), arrayOf(identity.certificate))
-            }
-        val keys =
-            KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, CharArray(0)) }
-        val trust =
-            object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = check(chain[0])
-
-                override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) = Unit
-
-                override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
-            }
-        val context = SSLContext.getInstance("TLS").apply { init(keys.keyManagers, arrayOf(trust), null) }
-        return (context.socketFactory.createSocket(socket, null, false) as SSLSocket).apply {
-            useClientMode = false
+    private fun tls(socket: Socket, check: (X509Certificate) -> Unit) =
+        serveTls(socket, identity, check).apply {
             needClientAuth = true
             startHandshake()
         }
-    }
 
     private fun pair(socket: Socket) {
         val tls = tls(socket) {}
@@ -139,8 +157,10 @@ class FakeTv(private val pingMs: Long) : AutoCloseable {
         val tls = tls(socket) { if (it.keyHash() !in paired) throw CertificateException("unknown phone") }
         open += socket
         fun send(message: FromTv) = synchronized(tls) { if (!silent) tls.outputStream.writeFrame(message.encode()) }
-        send(FromTv(configure = Configure(615, DeviceInfo(model = "Fake TV"))))
+        send(FromTv(configure = Configure(639, DeviceInfo(model = "Fake TV"))))
         var sequence = 0
+        var reportsVolume = false
+        var active = false
         try {
             while (true) {
                 val message = ToTv.ADAPTER.decode(tls.inputStream.readFrame() ?: return)
@@ -148,19 +168,43 @@ class FakeTv(private val pingMs: Long) : AutoCloseable {
                 when {
                     message.configure != null -> send(FromTv(features_ready = FeaturesReady()))
                     message.set_active != null -> {
-                        send(FromTv(power = Power(screenOn)))
-                        thread(isDaemon = true) {
-                            try {
-                                while (true) {
-                                    Thread.sleep(pingMs)
-                                    send(FromTv(ping = PingRequest(++sequence)))
-                                }
-                            } catch (_: IOException) {}
+                        listens = message.set_active.features and 24 == 24
+                        val takesText = message.set_active.features and 4 != 0
+                        if (takesText && !this.takesText) send(FromTv(text_field = field))
+                        this.takesText = takesText
+                        if (!active) {
+                            active = true
+                            reportsVolume = message.set_active.features and 64 != 0
+                            if (reportsVolume) send(FromTv(volume = volume))
+                            send(FromTv(power = Power(screenOn)))
+                            thread(isDaemon = true) {
+                                try {
+                                    while (true) {
+                                        Thread.sleep(pingMs)
+                                        send(FromTv(ping = PingRequest(++sequence)))
+                                    }
+                                } catch (_: IOException) {}
+                            }
                         }
                     }
+                    message.voice_begin != null -> {
+                        voice += message.voice_begin
+                        if (refusesVoice) send(FromTv(error = TvError(8)))
+                    }
+                    message.voice_sound.size > 0 -> voice += message.voice_sound
+                    message.voice_end != null -> {
+                        voice += message.voice_end
+                        send(FromTv(voice_end = message.voice_end))
+                    }
+                    message.text_edit != null -> edits += message.text_edit
+                    message.open_link != null -> links += message.open_link
                     message.ping_response != null -> pongs += message.ping_response.sequence
                     message.key != null -> {
                         keys += message.key.key_code to message.key.direction
+                        if (message.key.key_code == 25 && reportsVolume) {
+                            volume = volume.copy(level = volume.level - 1)
+                            send(FromTv(volume = volume))
+                        }
                         if (message.key.key_code == 26) {
                             screenOn = !screenOn
                             send(FromTv(power = Power(screenOn)))

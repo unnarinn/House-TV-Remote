@@ -1,0 +1,57 @@
+// NVIDIA's own service on a Shield, port 8987.
+// A command is "optional" so that a 0 is sent too, instead of being left out.
+syntax = "proto3";
+package app.houseremote.protocol;
+
+// Around every message, in both directions.
+message Envelope {
+  int32 service = 1;  // 1 hello, 10 access, 1009 apps
+  bytes payload = 2;
+  int32 same_service = 3;
+  int32 size = 4;  // alone in its envelope: the next one is this long
+}
+
+message Hello {
+  optional int32 command = 1;
+  string name = 2;  // the Shield shows it with the code
+  int32 platform = 3;  // 1 is Android
+  int32 features = 5;
+}
+
+message Command {
+  optional int32 command = 1;
+  bytes body = 2;
+}
+
+message AccessLevel {
+  int32 level = 1;  // 1 none, 1000 full
+}
+
+message TypedCode {
+  string code = 1;
+  string phone = 2;  // a new pairing with the same one replaces the old
+}
+
+message CodeAnswer {
+  int32 result = 1;  // 1 paired, 2 wrong code, 4 too late, 5 another code was shown since
+  bytes private_key = 3;  // PKCS#8
+  bytes certificate = 4;  // X.509
+}
+
+message AppList {
+  repeated ListedApp apps = 1;
+}
+
+message ListedApp {
+  string id = 1;  // its package name
+  string name = 2;
+  bool on_home_screen = 6;
+}
+
+message StartApp {
+  string id = 1;
+}
+
+message StartAnswer {
+  int32 result = 1;  // 0 started, 1 no such app
+}

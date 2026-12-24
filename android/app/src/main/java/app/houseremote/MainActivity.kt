@@ -5,6 +5,9 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import app.houseremote.protocol.Press
 
 class MainActivity : ComponentActivity() {
@@ -12,10 +15,13 @@ class MainActivity : ComponentActivity() {
     private val remotes
         get() = (application as App).remotes
 
+    /** Goes up for as long as a volume button is down. */
+    private var volumeTouches by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent { RemoteScreen(remotes) }
+        setContent { RemoteScreen(remotes) { volumeTouches } }
     }
 
     override fun onStart() {
@@ -28,16 +34,14 @@ class MainActivity : ComponentActivity() {
         remotes.hide()
     }
 
-    /** The phone's volume buttons work like the volume keys on the screen: at once, and held after a moment. */
+    /** The phone's volume buttons change the TV's volume: at once, and held after a moment. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val tv = tvForVolume(keyCode) ?: return super.onKeyDown(keyCode, event)
+        volumeTouches++
         when (event.repeatCount) {
             0 -> tv.press(keyCode, Press.Tap)
-            1 ->
-                tv.press(
-                    keyCode,
-                    Press.Down,
-                ) // Android goes on repeating a held button. The connection has its own pace.
+            // Android goes on repeating a held button. The connection has its own pace.
+            1 -> tv.press(keyCode, Press.Down)
         }
         return true
     }

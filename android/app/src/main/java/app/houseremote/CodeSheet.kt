@@ -1,0 +1,88 @@
+package app.houseremote
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+
+private val DIGITS = listOf("123456", "7890")
+private val DIGITS_AND_LETTERS = listOf("123456", "7890AB", "CDEF")
+
+/** Typing the code that the TV shows. */
+@Composable
+fun ColumnScope.CodeEntry(panel: Panel.Code, tint: Color, remotes: Remotes) {
+    val look = LocalLook.current
+    Words(panel.tv.name, Type.sheetTitle, look.ink)
+    Spacer(Modifier.height(Sizes.sheetTextGap))
+    Words(
+        stringResource(if (panel.wrong) R.string.wrong_code else R.string.enter_code),
+        Type.sheetText,
+        look.quiet,
+        lines = 2,
+    )
+    Spacer(Modifier.height(Sizes.aboveBoxes))
+    Boxes(panel, tint)
+    Spacer(Modifier.height(Sizes.underGrip))
+    CodeKeys(if (panel.forApps) DIGITS else DIGITS_AND_LETTERS, remotes)
+}
+
+@Composable
+private fun Boxes(panel: Panel.Code, tint: Color) {
+    val look = LocalLook.current
+    val shape = RoundedCornerShape(Sizes.boxCorner)
+    Row(horizontalArrangement = Arrangement.spacedBy(Sizes.sheetGap)) {
+        repeat(CODE_LENGTH) { i ->
+            val next = panel.ready && i == panel.code.length
+            Box(
+                Modifier.weight(1f)
+                    .height(Sizes.box)
+                    .background(look.screen, shape)
+                    .border(Sizes.boxLine, if (next) tint else Color.Transparent, shape),
+                Alignment.Center,
+            ) {
+                panel.code.getOrNull(i)?.let { Words(it.toString(), Type.code, look.ink) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CodeKeys(rows: List<String>, remotes: Remotes) {
+    val look = LocalLook.current
+    Column(verticalArrangement = Arrangement.spacedBy(Sizes.sheetGap)) {
+        for (row in rows) Row(
+            horizontalArrangement = Arrangement.spacedBy(Sizes.sheetGap),
+        ) {
+            for (letter in row) Key(
+                letter.toString(),
+                Modifier.weight(1f).height(Sizes.codeKey),
+                look.raised,
+                pressedCorner = Sizes.pressedCodeKey,
+                onKey = { remotes.type(letter) },
+            ) {
+                Words(letter.toString(), Type.codeKey, look.ink)
+            }
+            if (row.length < CODE_LENGTH)
+                Key(
+                    stringResource(R.string.erase),
+                    Modifier.weight(2f).height(Sizes.codeKey),
+                    look.raised,
+                    pressedCorner = Sizes.pressedCodeKey,
+                    onKey = { remotes.erase() },
+                ) {
+                    Icon(R.drawable.erase, Sizes.eraseIcon, look.ink)
+                }
+        }
+    }
+}

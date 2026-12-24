@@ -1,17 +1,21 @@
 package app.houseremote
 
+import android.animation.ValueAnimator
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -19,30 +23,53 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.paint
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.util.lerp
 import app.houseremote.protocol.Press
+import kotlin.math.max
 
 private const val HOLD_MS = 400L
+private const val HOLD_TO_OPEN_MS = 500
+
+/** How much of the spreading colour is solid before it fades out at its edge. */
+private const val SOLID = .7f
+
+private const val PRESSED_CONTENT = .9f
+
+/** The size of a round button while it is pressed. */
+const val PRESSED_ROUND = .93f
 
 /** What holding a key down does. */
 enum class Hold {
@@ -54,6 +81,9 @@ enum class Hold {
 
     /** The key works the moment it is touched, and repeats while it is held. */
     Repeat,
+
+    /** Something opens on the phone while the finger is still down, and a colour shows it coming. */
+    Open,
 }
 
 /** What a screen reader says and does. */
@@ -66,14 +96,23 @@ fun Modifier.spoken(label: String, onKey: (Press) -> Unit) = semantics {
     }
 }
 
+private fun Modifier.spokenHold(onHold: () -> Unit) = semantics {
+    onLongClick {
+        onHold()
+        true
+    }
+}
+
 /**
  * The touch of one key. A long press or repeat is made by the TV itself, between "down" and "up", except for volume:
  * [app.houseremote.protocol.TvConnection] decides that. "Up" is always sent, also when the finger slides away or the
- * app is left. The phone vibrates as the finger lands, unless its owner has turned touch vibration off.
+ * app is left. The phone vibrates as the finger lands, unless its owner has turned touch vibration off. [onFinger] is
+ * told how far from the left it landed.
  */
 fun Modifier.touch(
     hold: Hold = Hold.No,
     onPressed: (Boolean) -> Unit = {},
+    onFinger: (Float) -> Unit = {},
     onKey: (Press) -> Unit,
 ): Modifier = composed {
     val send by rememberUpdatedState(onKey)
@@ -81,7 +120,7 @@ fun Modifier.touch(
     val vibration = LocalHapticFeedback.current
     pointerInput(hold) {
         awaitEachGesture {
-            awaitFirstDown()
+            onFinger(awaitFirstDown().position.x)
             pressed(true)
             vibration.performHapticFeedback(HapticFeedbackType.VirtualKey)
             try {
@@ -91,9 +130,11 @@ fun Modifier.touch(
                 if (hold == Hold.No) {
                     lifted = waitForUpOrCancellation() != null
                 } else {
-                    stillDown = withTimeoutOrNull(HOLD_MS) { lifted = waitForUpOrCancellation() != null } == null
+                    val ms = if (hold == Hold.Open) HOLD_TO_OPEN_MS.toLong() else HOLD_MS
+                    stillDown = withTimeoutOrNull(ms) { lifted = waitForUpOrCancellation() != null } == null
                 }
                 if (stillDown) {
+                    if (hold == Hold.Open) vibration.performHapticFeedback(HapticFeedbackType.LongPress)
                     send(Press.Down)
                     try {
                         waitForUpOrCancellation()
@@ -110,65 +151,122 @@ fun Modifier.touch(
     }
 }
 
-/** A gradient surface with a thin light line along its top edge. */
-fun Modifier.surface(shape: Shape, colors: Pair<Color, Color>, edge: Color, over: Color = Color.Transparent) =
-    clip(shape).drawWithCache {
-        val outline = shape.createOutline(size, layoutDirection, this)
-        val fill = Brush.verticalGradient(listOf(colors.first, colors.second))
-        val line =
-            Brush.verticalGradient(
-                listOf(edge, Color.Transparent),
-                endY = Sizes.edgeFade.toPx().coerceAtMost(size.height / 2),
-            )
-        onDrawBehind {
-            drawOutline(outline, fill)
-            if (over.alpha > 0) drawOutline(outline, over)
-            if (edge.alpha > 0) drawOutline(outline, line, style = Stroke(Sizes.edgeLine.toPx()))
+/** Corners between [rest] and [pressed], and never rounder than the button's ends can be. */
+private class KeyShape(private val rest: Dp, private val pressed: Dp, private val press: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) =
+        with(density) {
+            val roundest = size.minDimension / 2
+            val corner = lerp(rest.toPx().coerceAtMost(roundest), pressed.toPx().coerceAtMost(roundest), press)
+            Outline.Rounded(RoundRect(size.toRect(), CornerRadius(corner.coerceIn(0f, roundest))))
         }
-    }
+}
 
-/** A key with a surface of its own. */
+/**
+ * A button. Pressed, its corners tighten and what is in it shrinks a little. A [round] one stays round and shrinks as a
+ * whole. [line] is the colour of a thin line inside its edge. [held] is the colour that spreads from the finger while a
+ * key with [Hold.Open] is held.
+ */
 @Composable
 fun Key(
     label: String,
-    shape: Shape,
-    colors: Pair<Color, Color>,
     modifier: Modifier = Modifier,
+    color: Color,
+    pressedColor: Color = LocalLook.current.pressed,
+    corner: Dp = Dp.Infinity,
+    pressedCorner: Dp = Sizes.pressedCorner,
+    round: Boolean = false,
+    line: () -> Color = { Color.Transparent },
     hold: Hold = Hold.No,
+    held: Color = Color.Transparent,
+    onPressed: (Boolean) -> Unit = {},
     onKey: (Press) -> Unit,
-    content: @Composable BoxScope.() -> Unit,
+    /** Is told whether the button is pressed. */
+    content: @Composable BoxScope.(Boolean) -> Unit,
 ) {
-    val look = LocalLook.current
     var pressed by remember { mutableStateOf(false) }
+    val press = animateFloatAsState(if (pressed) 1f else 0f, tween(160, easing = Bounce), label = "press")
+    val tone = animateFloatAsState(if (pressed) 1f else 0f, if (pressed) snap() else tween(250), label = "tone")
+    val spreads = pressed && hold == Hold.Open && ValueAnimator.areAnimatorsEnabled()
+    val spread =
+        animateFloatAsState(
+            if (spreads) 1f else 0f,
+            if (spreads) tween(HOLD_TO_OPEN_MS, easing = Spread) else tween(300),
+            label = "spread",
+        )
+    var finger by remember { mutableFloatStateOf(0f) }
+    val shapeNow = { KeyShape(corner, if (round) corner else pressedCorner, press.value) }
     Box(
         modifier
-            .surface(shape, colors, look.topEdge, if (pressed) look.pressed else Color.Transparent)
+            .graphicsLayer {
+                shape = shapeNow()
+                clip = true
+                scaleX = if (round) lerp(1f, PRESSED_ROUND, press.value) else 1f
+                scaleY = scaleX
+            }
+            .drawBehind {
+                drawRect(lerp(color, pressedColor, tone.value))
+                if (spread.value > 0f) {
+                    val from = Offset(finger, size.height / 2)
+                    val radius = max(finger, size.width - finger) / SOLID * spread.value
+                    val fading =
+                        Brush.radialGradient(SOLID to held, 1f to held.copy(alpha = 0f), center = from, radius = radius)
+                    drawCircle(fading, radius, from, alpha = if (spreads) 1f else spread.value)
+                }
+                // Half of the line is outside and cut off.
+                drawOutline(
+                    shapeNow().createOutline(size, layoutDirection, this),
+                    line(),
+                    style = Stroke(2 * Sizes.line.toPx()),
+                )
+            }
             .spoken(label, onKey)
-            .touch(hold, { pressed = it }, onKey),
+            .then(if (hold == Hold.Open) Modifier.spokenHold { onKey(Press.Down) } else Modifier)
+            .touch(
+                hold,
+                onPressed = {
+                    pressed = it
+                    onPressed(it)
+                },
+                onFinger = { finger = it },
+                onKey = onKey,
+            ),
         contentAlignment = Alignment.Center,
-        content = content,
-    )
-}
-
-/** Light that appears at once under a finger and fades when it lifts. [center] is in parts of the size. */
-fun Modifier.glow(on: Boolean, color: Color, center: Offset, radius: Float) = composed {
-    val strength by animateFloatAsState(if (on) 1f else 0f, if (on) snap() else tween(250), label = "glow")
-    drawWithCache {
-        val brush =
-            Brush.radialGradient(
-                listOf(color, Color.Transparent),
-                center = Offset(center.x * size.width, center.y * size.height),
-                radius = radius * size.maxDimension,
-            )
-        onDrawBehind { if (strength > 0f) drawRect(brush, alpha = strength) }
+    ) {
+        Box(
+            Modifier.graphicsLayer {
+                scaleX = if (round) 1f else lerp(1f, PRESSED_CONTENT, press.value)
+                scaleY = scaleX
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            content(pressed)
+        }
     }
 }
 
+/** Without the scale, an icon would never be bigger than the 24 in its file. */
 @Composable
-fun Icon(icon: ImageVector, size: Dp, color: Color, modifier: Modifier = Modifier) {
-    val painter = rememberVectorPainter(icon)
-    Canvas(modifier.size(size)) { with(painter) { draw(this@Canvas.size, colorFilter = ColorFilter.tint(color)) } }
-}
+fun Icon(@DrawableRes icon: Int, size: Dp, color: Color, modifier: Modifier = Modifier) =
+    Box(
+        modifier
+            .size(size)
+            .paint(painterResource(icon), contentScale = ContentScale.Fit, colorFilter = ColorFilter.tint(color)),
+    )
 
-/** A part of a gradient, for two rows of keys that share one. */
-fun Pair<Color, Color>.part(from: Float, to: Float) = lerp(first, second, from) to lerp(first, second, to)
+@Composable
+fun Words(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    least: TextUnit = style.fontSize,
+    lines: Int = 1,
+) =
+    BasicText(
+        text,
+        modifier,
+        style.copy(color = color),
+        maxLines = lines,
+        overflow = TextOverflow.Ellipsis,
+        autoSize = if (least < style.fontSize) TextAutoSize.StepBased(least, style.fontSize) else null,
+    )

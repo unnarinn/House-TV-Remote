@@ -92,14 +92,17 @@ private class OneKeyTrust(private val expected: String?) : X509TrustManager {
     override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
 }
 
-/** Connects [socket] and does the handshake. Closing [socket] from another thread ends both at once. */
-internal fun openTls(socket: Socket, address: InetSocketAddress, identity: Identity, tvKey: String?): SSLSocket {
+/**
+ * Connects [socket] and does the handshake. Closing [socket] from another thread ends both at once. Without an
+ * [identity] the phone does not say who it is.
+ */
+internal fun openTls(socket: Socket, address: InetSocketAddress, identity: Identity?, tvKey: String?): SSLSocket {
     socket.tcpNoDelay = true
     socket.connect(address, 1_000)
     val store =
         KeyStore.getInstance(KeyStore.getDefaultType()).apply {
             load(null)
-            setKeyEntry("me", identity.key, CharArray(0), arrayOf(identity.certificate))
+            if (identity != null) setKeyEntry("me", identity.key, CharArray(0), arrayOf(identity.certificate))
         }
     val keys =
         KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, CharArray(0)) }

@@ -15,6 +15,7 @@ import kotlinx.coroutines.withTimeout
 private const val VOLUME_UP_KEY = 24
 private const val VOLUME_DOWN_KEY = 25
 private const val POWER_KEY = 26
+private const val ENTER_KEY = 66
 
 /** Does nothing on a TV, except that a new key stops the repeating of an old one. */
 private const val F12_KEY = 142
@@ -43,6 +44,9 @@ enum class Status {
     Reconnecting,
     NotPaired,
 }
+
+/** One step of the volume. */
+class VolumeStep(val louder: Boolean)
 
 /**
  * The only owner of one TV's connection: nothing else opens, replaces or closes it.
@@ -78,6 +82,32 @@ class TvConnection(
     /** Trouble shorter than a second is not shown, and the presses made during it are kept. */
     val status: StateFlow<Status> = shown.asStateFlow()
 
+    private val loudness = MutableStateFlow<Volume?>(null)
+    val volume: StateFlow<Volume?> = loudness.asStateFlow()
+
+    private val lastStep = MutableStateFlow<VolumeStep?>(null)
+
+    /** The newest step of the volume that was sent. Every step is a new object. */
+    val volumeStep: StateFlow<VolumeStep?> = lastStep.asStateFlow()
+
+    private val hearing = MutableStateFlow(false)
+
+    /** True while the TV listens. What the microphone hears then goes to [say]. */
+    val listening: StateFlow<Boolean> = hearing.asStateFlow()
+
+    private val openField = MutableStateFlow<TvField?>(null)
+
+    /**
+     * The text field that is open on the TV, while [typing] is on. It changes when the TV itself changes the text, and
+     * not when [write] does.
+     */
+    val field: StateFlow<TvField?> = openField.asStateFlow()
+
+    /** Null until the TV has been connected. */
+    @Volatile
+    var model: String? = null
+        private set
+
     private var phase = Phase.Idle
     private var online = false
     private var selected = false
@@ -88,6 +118,18 @@ class TvConnection(
     private var lastAlive = 0L
     private var screenOn = true
     private var keyDown: Int? = null
+
+    /** The newest time the TV was made to listen. Each has its own number, counting down from -1. */
+    private var session = 0
+
+    private var isTyping = false
+
+    /** The text on the TV as far as this phone knows, and the text that was typed for it. */
+    private var onTv = ""
+    private var typed = ""
+
+    /** Which state of the field that text is. Null until the TV has said it over this link. */
+    private var counter: Int? = null
 
     private var attempt = 0
     private var attemptJob: Job? = null
@@ -119,7 +161,15 @@ class TvConnection(
 
     fun hide() = post {
         volumeRepeat.stop()
+        stopVoice()
         hidden.start(HIDDEN_MS)
+    }
+
+    /** For good, when the TV is removed from the app. */
+    fun close() = post {
+        hidden.stop()
+        disconnect()
+        enter(Phase.Idle)
     }
 
     /** The TV on screen is retried more eagerly than the others, because constant retries can wake a sleeping TV. */
@@ -129,6 +179,7 @@ class TvConnection(
         if (on) hurry()
         // The finger's release will go to the other TV, so this one is told now.
         if (!on && phase == Phase.Ready) release()
+        if (!on) stopVoice()
     }
 
     fun networkLost() = post {
@@ -165,6 +216,15 @@ class TvConnection(
         }
     }
 
+    /** Not kept while there is no connection: an app that opens late would be a surprise. */
+    fun openApp(id: String) = post {
+        checkSilence()
+        if (phase == Phase.Ready) {
+            link?.openApp(id)
+            alive()
+        }
+    }
+
     /**
      * Volume is sent as single steps, never as "down" and "up". Between those two the TV repeats the key by itself, and
      * if the phone vanishes from the Wi-Fi in between, the TV reaches full volume within a second. Volume up is one
@@ -187,9 +247,104 @@ class TvConnection(
     private fun volumeStep(keyCode: Int) =
         when {
             keyCode == VOLUME_UP_KEY && (phase != Phase.Ready || !screenOn) -> hurry()
-            phase == Phase.Ready -> send(keyCode, Press.Tap)
+            phase == Phase.Ready -> {
+                send(keyCode, Press.Tap)
+                lastStep.value = VolumeStep(louder = keyCode == VOLUME_UP_KEY)
+            }
             else -> hold(keyCode, wantOn = null)
         }
+
+    /** Makes the TV listen, or stop listening. It also stops by itself when it has heard a sentence. */
+    fun voice() = post {
+        checkSilence()
+        if (hearing.value) {
+            stopVoice()
+        } else if (phase == Phase.Ready) {
+            link?.startVoice(--session)
+            hearing.value = true
+            log("voice $session: started")
+        }
+    }
+
+    fun say(samples: ByteArray) = post {
+        if (hearing.value) {
+            link?.sendVoice(samples)
+            alive()
+        }
+    }
+
+    fun voiceOver() = post { stopVoice() }
+
+    private fun stopVoice(byTv: Boolean = false) {
+        if (!hearing.value) return
+        hearing.value = false
+        link?.stopVoice(session.takeUnless { byTv })
+        log("voice $session: ended by the ${if (byTv) "TV" else "phone"}")
+    }
+
+    /** While it is on, the TV tells about its text fields. Some TVs keep their own keyboard away meanwhile. */
+    fun typing(on: Boolean) = post {
+        checkSilence()
+        isTyping = on
+        if (!on) openField.value = null
+        link?.setTyping(on)
+        if (phase == Phase.Ready) alive()
+    }
+
+    /** Makes [text] the text of [field], also after a break when the TV is still in the same field. */
+    fun write(field: TvField, text: String) = post {
+        checkSilence()
+        if (field === openField.value) {
+            typed = text
+            sendTyped()
+        }
+    }
+
+    /** Does what the field asks for, such as to search, and presses the key only when it asks for nothing. */
+    fun enter(field: TvField) = post {
+        checkSilence()
+        val counter = counter
+        if (field !== openField.value || phase != Phase.Ready || counter == null) return@post
+        if (field.action == 0) send(ENTER_KEY, Press.Tap) else link?.enter(field.id, counter, field.action)
+        alive()
+    }
+
+    private fun sendTyped() {
+        val field = openField.value ?: return
+        val counter = counter ?: return
+        if (phase != Phase.Ready || typed == onTv) return
+        link?.write(field.id, counter, change(onTv, typed))
+        onTv = typed
+        alive()
+    }
+
+    /**
+     * The TV may say the same field again. Over a new link the text of the phone goes before that of the TV, because
+     * letters that were sent just before the old link broke may never have arrived.
+     */
+    private fun fieldOpened(field: TvField?) {
+        val isFirstOverLink = counter == null
+        val isSame =
+            field != null && field.copy(counter = 0, text = "") == openField.value?.copy(counter = 0, text = "")
+        counter = field?.counter
+        if (isSame && (isFirstOverLink || field.text == onTv)) {
+            onTv = field.text
+            sendTyped()
+        } else {
+            openField.value = field
+            onTv = field?.text.orEmpty()
+            typed = onTv
+        }
+    }
+
+    /** What the TV does with the text itself goes before what was typed meanwhile, which the TV then ignores. */
+    private fun textChanged(newCounter: Int, text: String, byPhone: Boolean) {
+        counter = newCounter
+        if (byPhone || text == onTv) return
+        openField.value = openField.value?.copy(counter = newCounter, text = text)
+        onTv = text
+        typed = text
+    }
 
     fun power() = post {
         checkSilence()
@@ -264,11 +419,30 @@ class TvConnection(
         linkSince = now()
         rejections = 0
         screenOn = fresh.screenOn
+        loudness.value = fresh.volume
+        if (model == null) log("is a ${fresh.model}")
+        model = fresh.model
         dead.stop()
         enter(Phase.Ready)
         fresh.listen(
             object : LinkListener {
-                override fun heard(screenOn: Boolean?) = post { if (isCurrent()) spoke(screenOn) }
+                override fun heard(screenOn: Boolean?, volume: Volume?) = post {
+                    if (isCurrent()) spoke(screenOn, volume)
+                }
+
+                override fun voiceEnded(session: Int?) = post {
+                    if (isCurrent() && (session ?: this@TvConnection.session) == this@TvConnection.session) {
+                        stopVoice(byTv = true)
+                    }
+                }
+
+                override fun fieldOpened(field: TvField?) = post {
+                    if (isCurrent() && isTyping) this@TvConnection.fieldOpened(field)
+                }
+
+                override fun textChanged(counter: Int, text: String, byPhone: Boolean) = post {
+                    if (isCurrent() && isTyping) this@TvConnection.textChanged(counter, text, byPhone)
+                }
 
                 override fun closed() = post { if (isCurrent()) lost() }
 
@@ -281,6 +455,8 @@ class TvConnection(
             keyDown = null
             send(F12_KEY, Press.Tap)
         }
+        counter = null
+        if (isTyping) fresh.setTyping(true)
         alive()
         sendHeld()
     }
@@ -303,7 +479,8 @@ class TvConnection(
         retries++
     }
 
-    private fun spoke(power: Boolean?) {
+    private fun spoke(power: Boolean?, volume: Volume?) {
+        if (volume != null) loudness.value = volume
         if (power != null) {
             screenOn = power
             publish()
@@ -314,11 +491,16 @@ class TvConnection(
             enter(Phase.Ready)
             alive()
             sendHeld()
+            sendTyped()
         } else {
             alive()
         }
     }
 
+    /**
+     * The TV pings only when it has heard nothing for 5 s, so silence is counted from the last thing sent or heard.
+     * What is sent into a dead link stays unconfirmed, and the system closes it for that.
+     */
     private fun alive() {
         lastAlive = now()
         dead.stop()
@@ -387,7 +569,10 @@ class TvConnection(
         val inTrouble = phase != Phase.Idle && phase != Phase.Ready && phase != Phase.NotPaired
         log("$phase -> $next, attempt $attempt")
         phase = next
-        if (next != Phase.Ready) volumeRepeat.stop()
+        if (next != Phase.Ready) {
+            volumeRepeat.stop()
+            stopVoice()
+        }
         when (next) {
             Phase.Idle,
             Phase.Ready,

@@ -21,8 +21,11 @@ private const val QUIETER = 25
 private const val POWER = 26
 private const val F12 = 142
 
-private class FakeLink(override val screenOn: Boolean = true) : Link {
+private class FakeLink(override val screenOn: Boolean = true, override val volume: Volume? = null) : Link {
+    override val model = ""
     val sent = mutableListOf<Pair<Int, Press>>()
+    val voice = mutableListOf<String>()
+    val typed = mutableListOf<String>()
     var isClosed = false
     lateinit var tv: LinkListener
 
@@ -33,6 +36,32 @@ private class FakeLink(override val screenOn: Boolean = true) : Link {
     override fun send(keyCode: Int, press: Press) {
         sent += keyCode to press
     }
+
+    override fun startVoice(session: Int) {
+        voice += "start $session"
+    }
+
+    override fun sendVoice(samples: ByteArray) {
+        voice += "sound ${samples.toList()}"
+    }
+
+    override fun stopVoice(session: Int?) {
+        voice += "stop $session"
+    }
+
+    override fun setTyping(on: Boolean) {
+        typed += if (on) "on" else "off"
+    }
+
+    override fun write(field: Int, counter: Int, change: Change) {
+        typed += "$field/$counter ${change.start}-${change.end} ${change.text}"
+    }
+
+    override fun enter(field: Int, counter: Int, action: Int) {
+        typed += "$field/$counter enter $action"
+    }
+
+    override fun openApp(id: String) = Unit
 
     override fun close() {
         isClosed = true
@@ -114,12 +143,37 @@ class TvConnectionTest {
     }
 
     @Test
+    fun `a TV that hears keys, letters or a voice is not taken for silent`() = runTest {
+        val tv = start()
+        val link = ready()
+        repeat(10) {
+            tv.press(OK, Press.Tap)
+            wait(1_000)
+        }
+        tv.typing(true)
+        val field = openField(tv, link)!!
+        repeat(10) {
+            tv.write(field, "a".repeat(it + 1))
+            wait(1_000)
+        }
+        tv.voice()
+        repeat(10) {
+            tv.say(byteArrayOf(1))
+            wait(1_000)
+        }
+        assertTrue(tv.listening.value)
+        assertEquals(1, attempts.size)
+        wait(6_000)
+        assertEquals(2, attempts.size)
+    }
+
+    @Test
     fun `a silent link that speaks again is kept and the replacement dropped`() = runTest {
         val tv = start()
         val link = ready()
         wait(7_000)
         tv.press(UP, Press.Tap)
-        link.tv.heard(null)
+        link.tv.heard(null, null)
         runCurrent()
         assertEquals(listOf(UP to Press.Tap), link.sent)
         wait(5_000)
@@ -354,6 +408,166 @@ class TvConnectionTest {
         tv.press(QUIETER, Press.Tap)
         runCurrent()
         assertEquals(listOf(QUIETER to Press.Tap), link.sent)
+        assertEquals(false, tv.volumeStep.value?.louder)
+    }
+
+    @Test
+    fun `a removed TV is hung up on and never called again`() = runTest {
+        val tv = start()
+        val link = ready()
+        wait(7_000)
+        assertEquals(2, attempts.size) // the link is silent and a replacement is on its way
+        tv.close()
+        runCurrent()
+        assertTrue(link.isClosed)
+        tv.networkFound()
+        tv.addressFound()
+        tv.press(OK, Press.Tap)
+        wait(60_000)
+        assertEquals(2, attempts.size)
+    }
+
+    @Test
+    fun `the TV listens from the first press to the second`() = runTest {
+        val tv = start()
+        tv.voice()
+        runCurrent()
+        assertFalse(tv.listening.value)
+        val link = ready()
+        tv.say(byteArrayOf(1))
+        tv.voice()
+        tv.say(byteArrayOf(2))
+        runCurrent()
+        assertTrue(tv.listening.value)
+        tv.voice()
+        tv.say(byteArrayOf(3))
+        runCurrent()
+        assertFalse(tv.listening.value)
+        assertEquals(listOf("start -1", "sound [2]", "stop -1"), link.voice)
+    }
+
+    @Test
+    fun `the TV can stop listening, but only to what it is hearing now`() = runTest {
+        val tv = start()
+        val link = ready()
+        for ((ended, stops) in listOf(-1 to true, -1 to false, null to true)) {
+            if (!tv.listening.value) tv.voice()
+            link.tv.voiceEnded(ended)
+            runCurrent()
+            assertEquals("$ended", stops, !tv.listening.value)
+        }
+        assertEquals(listOf("start -1", "stop null", "start -2", "stop null"), link.voice)
+    }
+
+    @Test
+    fun `the TV stops listening when another TV is chosen, the app is left or the link breaks`() = runTest {
+        val ways =
+            listOf<TvConnection.(FakeLink) -> Unit>(
+                { select(false) },
+                { hide() },
+                { it.tv.closed() },
+                { networkLost() },
+            )
+        for (stop in ways) {
+            val tv = start()
+            val link = ready()
+            tv.voice()
+            runCurrent()
+            tv.stop(link)
+            tv.say(byteArrayOf(1))
+            runCurrent()
+            assertFalse(tv.listening.value)
+            assertFalse(link.voice.any { it.startsWith("sound") })
+        }
+    }
+
+    private fun search(text: String = "", counter: Int = 4, action: Int = 3, id: Int = 1) =
+        TvField(id, counter, text, "Search", action, isNumber = false, isSecret = false)
+
+    private fun TestScope.openField(tv: TvConnection, link: FakeLink, field: TvField? = search()): TvField? {
+        link.tv.fieldOpened(field)
+        runCurrent()
+        return tv.field.value
+    }
+
+    @Test
+    fun `letters are sent one after the other, and Enter does what the field asks for`() = runTest {
+        val tv = start()
+        val link = ready()
+        tv.typing(true)
+        val field = openField(tv, link)!!
+        tv.write(field, "d")
+        tv.write(field, "du")
+        runCurrent()
+        link.tv.textChanged(6, "d", byPhone = true)
+        tv.write(field, "dune")
+        tv.enter(field)
+        runCurrent()
+        assertEquals(listOf("on", "1/4 0-0 d", "1/4 1-1 u", "1/6 2-2 ne", "1/6 enter 3"), link.typed)
+        assertTrue("the letters on the phone stay as they are", field === tv.field.value)
+        assertEquals(emptyList<Any>(), link.sent)
+        tv.enter(openField(tv, link, search(action = 0, id = 2))!!)
+        runCurrent()
+        assertEquals(listOf(66 to Press.Tap), link.sent)
+    }
+
+    @Test
+    fun `text that the TV changes itself replaces what was typed`() = runTest {
+        val tv = start()
+        val link = ready()
+        tv.typing(true)
+        val before = openField(tv, link)!!
+        tv.write(before, "dune")
+        link.tv.textChanged(9, "", byPhone = false)
+        tv.write(before, "dune!") // was on its way when the TV emptied the field
+        runCurrent()
+        val after = tv.field.value!!
+        assertEquals("", after.text)
+        tv.write(after, "x")
+        runCurrent()
+        assertEquals(listOf("on", "1/4 0-0 dune", "1/9 0-0 x"), link.typed)
+    }
+
+    @Test
+    fun `what is typed during a break reaches the same field, and never another one`() = runTest {
+        for ((next, expected) in
+            listOf(
+                search("du", counter = 5) to listOf("on", "1/5 2-2 ne"),
+                search("d", counter = 5) to listOf("on", "1/5 1-1 une"), // the last letter was lost with the link
+                search("du", counter = 5).copy(isSecret = true) to listOf("on"),
+                search("", id = 2) to listOf("on"),
+                null to listOf("on"),
+            )) {
+            val tv = start()
+            val old = ready()
+            tv.typing(true)
+            val field = openField(tv, old)!!
+            tv.write(field, "du")
+            runCurrent()
+            wait(10_000) // the old link goes silent
+            tv.write(field, "dun")
+            runCurrent()
+            val fresh = ready()
+            tv.write(field, "dune")
+            openField(tv, fresh, next)
+            assertEquals("$next", expected, fresh.typed)
+            assertEquals("$next", listOf("on", "1/4 0-0 du"), old.typed)
+            tv.close()
+        }
+    }
+
+    @Test
+    fun `what the TV says about its fields after typing has stopped is dropped`() = runTest {
+        val tv = start()
+        val link = ready()
+        tv.typing(true)
+        val field = openField(tv, link)!!
+        tv.typing(false)
+        tv.write(field, "d")
+        runCurrent()
+        assertEquals(null, tv.field.value)
+        assertEquals(null, openField(tv, link))
+        assertEquals(listOf("on", "off"), link.typed)
     }
 
     @Test
@@ -382,12 +596,30 @@ class TvConnectionTest {
     fun `off is only what the TV itself says`() = runTest {
         val tv = start()
         val link = ready()
-        link.tv.heard(false)
+        link.tv.heard(false, null)
         runCurrent()
         assertEquals(Status.Off, tv.status.value)
-        link.tv.heard(true)
+        link.tv.heard(true, null)
         runCurrent()
         assertEquals(Status.Connected, tv.status.value)
+    }
+
+    @Test
+    fun `the volume is what the current link says`() = runTest {
+        val tv = start()
+        val first = ready(FakeLink(volume = Volume(3, 15, false)))
+        assertEquals(3, tv.volume.value?.level)
+        first.tv.heard(null, Volume(4, 15, false))
+        first.tv.heard(null, null)
+        runCurrent()
+        assertEquals(4, tv.volume.value?.level)
+        wait(6_000)
+        first.tv.closed()
+        runCurrent()
+        ready(FakeLink(volume = Volume(9, 15, false)))
+        first.tv.heard(null, Volume(1, 15, false))
+        runCurrent()
+        assertEquals(9, tv.volume.value?.level)
     }
 
     @Test
@@ -434,7 +666,7 @@ class TvConnectionTest {
         tv.show()
         wait(200)
         assertFalse(link.isClosed)
-        link.tv.heard(null)
+        link.tv.heard(null, null)
         tv.hide()
         wait(4_000)
         assertTrue(link.isClosed)

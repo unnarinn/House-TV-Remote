@@ -1,89 +1,201 @@
 package app.houseremote
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.EaseOut
+import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.cos
+import kotlin.math.sin
 
-/** The colours of everything on the screen. A pair is a gradient from top to bottom. */
+/** The colours of the remote itself. [dial] is a gradient from top to bottom. */
+class Greys(val dial: Pair<Color, Color>, val button: Color, val icon: Color, val power: Color)
+
+/** [part] of the way from [from] to [to]. */
+fun between(from: Greys, to: Greys, part: Float) =
+    Greys(
+        lerp(from.dial.first, to.dial.first, part) to lerp(from.dial.second, to.dial.second, part),
+        lerp(from.button, to.button, part),
+        lerp(from.icon, to.icon, part),
+        lerp(from.power, to.power, part),
+    )
+
+/** A TV's hue as a colour of this lightness and chroma. */
+class Shade(private val lightness: Float, private val chroma: Float) {
+    fun of(hue: Int): Color {
+        val turned = Math.toRadians(hue.toDouble())
+        val a = chroma * cos(turned).toFloat()
+        val b = chroma * sin(turned).toFloat()
+        return Color(lightness, a, b, colorSpace = ColorSpaces.Oklab).convert(ColorSpaces.Srgb)
+    }
+}
+
+/**
+ * One TV's colour. [fill] and [onFill] are the selector's while connected, [line] and [muted] while not. [held] spreads
+ * from the finger while the selector is held, and [edge] goes round the TV's card.
+ */
+class TvColor(
+    val plain: Color,
+    val fill: Color,
+    val onFill: Color,
+    val line: Color,
+    val muted: Color,
+    val held: Color,
+    val edge: Color,
+)
+
+/**
+ * Blue, amber, green, purple, lime, teal, violet and rose, as in the string array "colours". The order never changes: a
+ * TV's place in this list is saved.
+ */
+val TvHues = listOf(262, 75, 160, 320, 120, 205, 290, 350)
+
+/** The colours of everything on the screen. */
 class Look(
+    val connected: Greys,
+    val notConnected: Greys,
     val screen: Color,
-    val dial: Pair<Color, Color>,
-    val key: Pair<Color, Color>,
-    val pill: Pair<Color, Color>,
-    val topEdge: Color,
-    val select: Pair<Color, Color>,
-    val selectPressed: Pair<Color, Color>,
-    val selectWaiting: Color,
-    val loading: Color,
+    val behindCards: Color,
+    val cardLine: Color,
+    val sheet: Color,
+    val raised: Color,
+    val pressed: Color,
+    val pressedArrow: Color,
     val ink: Color,
     val quiet: Color,
     val waiting: Color,
-    val chosen: Pair<Color, Color>,
-    val onChosen: Color,
-    val sheet: Color,
-    val sheetEdge: Color,
-    val pressed: Color,
-    val glow: Color,
-)
+    val underTvName: Color,
+    val menu: Color,
+    val menuShadow: Shadow?,
+    val currentRow: Color,
+    val pressedRow: Color,
+    /** How much is left of the remote while something is open over it. */
+    val faded: Float,
+    plain: Shade,
+    fill: Shade,
+    onFill: Shade,
+    line: Shade,
+    muted: Shade,
+    held: Shade,
+    edge: Shade,
+) {
+    val tvs = TvHues.map { hue ->
+        TvColor(
+            plain.of(hue),
+            fill.of(hue),
+            onFill.of(hue),
+            line.of(hue),
+            muted.of(hue),
+            held.of(hue),
+            edge.of(hue),
+        )
+    }
+
+    fun of(tv: SavedTv?) = tvs[tv?.color ?: 0]
+}
 
 private val Dark =
     Look(
-        screen = Color.Black,
-        dial = Color(0xff1c1c1e) to Color(0xff141416),
-        key = Color(0xff1a1a1c) to Color(0xff131315),
-        pill = Color(0xff161618) to Color(0xff131315),
-        topEdge = Color(0x12ffffff),
-        select = Color(0xff5b5c61) to Color(0xff6a6b70),
-        selectPressed = Color(0xff76787e) to Color(0xff8a8b92),
-        selectWaiting = Color(0xff0a0a0b),
-        loading = Color.White,
-        ink = Color(0xfff1f2f4),
-        quiet = Color(0xff9a9ca1),
-        waiting = Color(0xff7d7f85),
-        chosen = Color.White to Color(0xffececee),
-        onChosen = Color(0xff17181a),
-        sheet = Color(0xff0e0e10),
-        sheetEdge = Color(0x12ffffff),
-        pressed = Color(0x33ffffff),
-        glow = Color(0x3dffffff),
+        connected =
+            Greys(
+                dial = Color(0xff1e1e20) to Color(0xff161618),
+                button = Color(0xff1a1b1d),
+                icon = Color(0xffcdd0d6),
+                power = Color(0xfff45a56),
+            ),
+        notConnected =
+            Greys(
+                dial = Color(0xff111113) to Color(0xff0f0f10),
+                button = Color(0xff101012),
+                icon = Color(0xff2a2c2f),
+                power = Color(0xff83312e),
+            ),
+        screen = Color(0xff080809),
+        behindCards = Color.Black,
+        cardLine = Color(0xff1f2023),
+        sheet = Color(0xff1a1b1d),
+        raised = Color(0xff292a2e),
+        pressed = Color(0xff46484e),
+        pressedArrow = Color(0x12ffffff),
+        ink = Color(0xfff2f3f5),
+        quiet = Color(0xffa2a5ac),
+        waiting = Color(0xff74777f),
+        underTvName = Color(0xff66696f),
+        menu = Color(0xff26272b),
+        menuShadow = null,
+        currentRow = Color(0x17ffffff),
+        pressedRow = Color(0x24ffffff),
+        faded = .4f,
+        plain = Shade(.8f, .1f),
+        fill = Shade(.31f, .065f),
+        onFill = Shade(.88f, .07f),
+        line = Shade(.31f, .058f),
+        muted = Shade(.57f, .08f),
+        held = Shade(.5f, .11f),
+        edge = Shade(.52f, .1f),
     )
 
 private val Light =
     Look(
+        connected =
+            Greys(
+                dial = Color(0xfff0f1f3) to Color(0xfff0f1f3),
+                button = Color(0xfff0f1f3),
+                icon = Color(0xff74777f),
+                power = Color(0xffd4302e),
+            ),
+        notConnected =
+            Greys(
+                dial = Color(0xfff9f9fa) to Color(0xfff9f9fa),
+                button = Color(0xfff9f9fa),
+                icon = Color(0xffdcdee1),
+                power = Color(0xffef958b),
+            ),
         screen = Color.White,
-        dial = Color(0xfff0f1f3) to Color(0xfff0f1f3),
-        key = Color(0xfff0f1f3) to Color(0xfff0f1f3),
-        pill = Color(0xfff0f1f3) to Color(0xfff0f1f3),
-        topEdge = Color.Transparent,
-        select = Color(0xffc5c9ce) to Color(0xffbbbfc5),
-        selectPressed = Color(0xffb1b5b9) to Color(0xffa8acb1),
-        selectWaiting = Color.White,
-        loading = Color(0xff1b1c1f),
+        behindCards = Color(0xffe3e5e9),
+        cardLine = Color(0xffd3d6db),
+        sheet = Color(0xfff0f1f3),
+        raised = Color(0xffe3e5e9),
+        pressed = Color(0xffd3d6db),
+        pressedArrow = Color(0x0d000000),
         ink = Color(0xff1b1c1f),
-        quiet = Color(0xff61646b),
-        waiting = Color(0xff85888f),
-        chosen = Color(0xff1b1c1f) to Color(0xff1b1c1f),
-        onChosen = Color.White,
-        sheet = Color.White,
-        sheetEdge = Color(0xffe3e5e8),
-        pressed = Color(0xffdfe1e4),
-        glow = Color(0x2114161a),
+        quiet = Color(0xff5d6067),
+        waiting = Color(0xff8a8d94),
+        underTvName = Color(0xff94979e),
+        menu = Color.White,
+        menuShadow = Shadow(radius = 44.dp, color = Color(0x2e141820), offset = DpOffset(0.dp, 16.dp)),
+        currentRow = Color(0x12141820),
+        pressedRow = Color(0x1a141820),
+        faded = .28f,
+        plain = Shade(.58f, .14f),
+        fill = Shade(.91f, .05f),
+        onFill = Shade(.36f, .1f),
+        line = Shade(.89f, .045f),
+        muted = Shade(.65f, .095f),
+        held = Shade(.8f, .09f),
+        edge = Shade(.72f, .1f),
     )
 
 val LocalLook = staticCompositionLocalOf<Look> { error("no look") }
 
 @Composable fun lookOfThePhone() = if (isSystemInDarkTheme()) Dark else Light
 
-private val Sans = FontFamily(listOf(550, 570, 600).map(::sans))
+private val Sans = FontFamily(listOf(500, 600).map(::sans))
 
 @OptIn(ExperimentalTextApi::class)
 private fun sans(weight: Int) =
@@ -96,11 +208,22 @@ private fun sans(weight: Int) =
 /** The text styles. */
 object Type {
     val tvName = style(18, 600)
-    val tvState = style(13, 550)
-    val tvStateInList = style(14, 550)
-    val button = style(17, 570)
-    val codeKey = style(20, 570)
+    val leastTvName = 14.sp
+    val rowName = style(17, 600)
+    val state = style(13, 500)
+    val volume = style(15, 500).copy(fontFeatureSettings = "tnum")
+    val volumeSign = style(22, 600)
+    val sheetTitle = style(22, 600)
+    val sheetText = style(16, 500)
+    val codeKey = style(19, 500)
+    val appName = style(14, 600).copy(textAlign = TextAlign.Center)
     val code = style(24, 600)
+    val typed = style(18, 500)
+    val remoteName = style(26, 600)
+    val pageTitle = style(34, 600)
+    val setting = style(17, 600)
+    val appSettings = style(15, 600)
+    val licence = style(13, 500)
 
     private fun style(size: Int, weight: Int) =
         TextStyle(fontSize = size.sp, fontWeight = FontWeight(weight), fontFamily = Sans)
@@ -110,53 +233,194 @@ object Type {
 object Sizes {
     val widest = 430.dp
     val side = 16.dp
-    val top = 12.dp
-    val gap = 8.dp
-    val rowGap = 6.dp
+    val edge = 12.dp
 
-    val button = 56.dp
-    val row = 60.dp
-    val rowText = 22.dp
+    val top = 56.dp
+    val topGap = 12.dp
+    val topIcon = 25.dp
+    val line = 1.5.dp
+    val light = 12.dp
+    val lightInwards = 4.dp
 
-    val outerCorner = 28.dp
-    val innerCorner = 10.dp
-    val sheetCorner = 36.dp
+    /** Room on each side of the TV's name, as wide as the arrow needs. */
+    val besideName = 47.dp
+    val besideArrow = 16.dp
+    val lineGap = 2.dp
 
-    /** The thin light line on top edges, and how far down it fades. */
-    val edgeLine = 2.dp
-    val edgeFade = 12.dp
-
-    val topIcon = 27.dp
-    val openIcon = 22.dp
-    val keyIcon = 36.dp
-    val volumeIcon = 38.dp
-    val eraseIcon = 28.dp
-
-    /** Room beside the TV's name for the arrow. */
-    val besideName = 38.dp
-    val aboveName = 4.dp
+    const val BACK_WEIGHT = 98f
+    const val HOME_WEIGHT = 134f
+    val home = 108.dp
+    val back = 90.dp
+    val lowKey = 64.dp
+    val keyGap = 14.dp
+    val rowGap = 16.dp
+    val keys = home + rowGap + lowKey
+    val homeIcon = 40.dp
+    val backIcon = 35.dp
+    val lowIcon = 31.dp
+    val pressedCorner = 26.dp
 
     /** The least room above and below the D-pad, together. */
-    val aroundDial = 32.dp
-    val lowestKeys = 136.dp
-    val highestKeys = 210.dp
+    val aroundDial = 64.dp
 
-    val sheetTop = 18.dp
-    val sheetTextSide = 4.dp
-    val sheetText = 14.dp
-    val sheetLoading = 30.dp
-    val codeEdge = 1.5.dp
-    val codeEdgeNext = 2.dp
+    /** How much of that room is above it. */
+    const val ABOVE_DIAL = .62f
+
+    /** The text field on top of the phone's keyboard, and the least room above and below the D-pad meanwhile. */
+    val typing = 56.dp
+    val aroundTyping = 12.dp
+    val besideTyped = 22.dp
+    val aroundSmallDial = 32.dp
+
+    val volume = 44.dp
+    val volumeSide = 74.dp
+    val volumeGap = 14.dp
+    val volumeLine = 8.dp
+
+    val menuTop = 10.dp
+    val menuSide = 44.dp
+    val menuGap = 4.dp
+    val menuSpace = 6.dp
+    val menuCorner = 28.dp
+    val menuInnerCorner = 10.dp
+    val menuRise = 12.dp
+
+    val menuBelow = 60.dp
+    val row = 56.dp
+    val rowCorner = 22.dp
+    val rowSide = 16.dp
+    val rowInnerGap = 14.dp
+    val rowIcon = 25.dp
+
+    val sheetSide = 20.dp
+    val sheetCorner = 32.dp
+    val gripWidth = 36.dp
+    val grip = 4.dp
+    val underGrip = 18.dp
+    val sheetTextGap = 4.dp
+    val aboveBoxes = 20.dp
+    val box = 60.dp
+    val boxCorner = 16.dp
+    val boxLine = 2.dp
+    val sheetGap = 8.dp
+    val codeKey = 52.dp
+    val pressedCodeKey = 12.dp
+    val eraseIcon = 24.dp
+
+    /** How much of the screen the sheet with the apps covers at most. */
+    const val HIGHEST_SHEET = .72f
+    val tile = 72.dp
+    val tileCorner = 20.dp
+    val pressedTile = 12.dp
+    val besideAppName = 6.dp
+
+    val nameSide = 8.dp
+    val underName = 16.dp
+    val setting = 64.dp
+    val settingCorner = 24.dp
+    val settingSide = 20.dp
+    val settingGap = 16.dp
+    val settingIcon = 25.dp
+    val swatches = 14.dp
+    val swatch = 28.dp
+    val chosenSwatch = 20.dp
+    val swatchRing = 2.dp
+    val swatchToRing = 3.dp
+    val aboveTitle = 34.dp
+    val underTitle = 22.dp
+    val licenceGap = 32.dp
+
+    /** How far down the sheet is pulled before it closes. */
+    val pullToClose = 80.dp
+}
+
+/** The remotes side by side. What is part of a card is as big as before it is made smaller. */
+object CardParts {
+    /** How much of its size is left of a remote that is held, and of one that is a card. */
+    const val HELD = .92f
+    const val SIZE = .62f
+
+    /** How far the cards stand above the middle, and how much further over a sheet. Parts of the screen's height. */
+    const val UP = .055f
+    const val UP_MORE = .084f
+    val gap = 16.dp
+
+    /** The gap while a remote still fills the screen, wide enough to keep the next one out of sight. */
+    val farGap = 40.dp
+    val corner = 56.dp
+    val line = 2.dp
+
+    /** The selector on a card. [side] is what is left to the keys under it. */
+    val side = 8.dp
+    val name = 78.dp
+    val besideName = 20.dp
+    const val NAME_SIZE = 28 / 18f
+
+    /** How much of the higher selector goes upwards. */
+    const val NAME_UP = .32f
+
+    const val STRENGTH = .6f
+    const val STRENGTH_UNDER_SHEET = .15f
+
+    val appSettings = 48.dp
+    val appSettingsIcon = 21.dp
+    val appSettingsGap = 10.dp
+    val sliders = 64.dp
+    val slidersIcon = 27.dp
+
+    /** The top of the button with the sliders, as a part of the screen's height. */
+    const val SLIDERS_TOP = .84f
 }
 
 /** The D-pad, in parts of its own width of [WIDTH]. */
 object DialParts {
-    const val WIDTH = 358f
+    const val WIDTH = 346f
+
+    /** Its share of the width between the sides of the screen. */
+    const val SHARE = WIDTH / 358
     const val SELECT = 142
-    const val SELECT_WITH_GAP = 150
-    const val LOADING = 154
-    const val LOADING_LINE = 5.5f
-    const val ARROW = 42
-    const val ARROW_TO_EDGE = 30
-    const val ARROW_SPOKEN = 13
+    const val SELECT_WITH_GAP = 148
+    const val LOADING_LINE = 3.5f
+    const val ARROW = 58
+    const val ARROW_TO_EDGE = 19
+}
+
+/** Quick at first, then coming to rest. */
+val Settle = CubicBezierEasing(.2f, .9f, .25f, 1f)
+
+/** Goes a little too far and comes back. */
+val Bounce = CubicBezierEasing(.3f, 1.5f, .5f, 1f)
+
+/** The remote on its way to being a card and back. */
+val Zoom = CubicBezierEasing(.3f, 0f, .1f, 1f)
+
+/** The remote that sinks back while its name is held, and the colour that spreads meanwhile. */
+val Sink = CubicBezierEasing(.4f, 0f, .6f, 1f)
+val Spread = CubicBezierEasing(.35f, .1f, .7f, 1f)
+
+private val Breath = CubicBezierEasing(.35f, 0f, .25f, 1f)
+
+/** The D-pad and the keys when the TV is turned on. Like the two below, it starts at [now], where the last one was. */
+fun breathIn(now: Float) = keyframes {
+    durationMillis = 550
+    now at 0 using Breath
+    .97f at 165 using Breath
+    1.006f at 396 using Breath
+}
+
+/** The same when the TV is turned off. */
+fun breathOut(now: Float) = keyframes {
+    durationMillis = 550
+    now at 0 using Breath
+    .965f at 250 using Breath
+}
+
+/** How bright half of the volume bar stays after a step, when the TV does not know how loud it is. */
+const val STEP_AFTERGLOW = .45f
+
+/** How strong the light on the edge of Power is, after a press. */
+fun pulse(now: Float) = keyframes {
+    durationMillis = 700
+    now at 0 using EaseOut
+    .6f at 154 using EaseOut
 }

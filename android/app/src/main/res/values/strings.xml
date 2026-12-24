@@ -13,19 +13,50 @@
     <string name="right">Right</string>
     <string name="select">Select</string>
     <string name="back">Back</string>
-    <string name="play_pause">Play or pause</string>
     <string name="home">Home</string>
     <string name="mute">Mute</string>
-    <string name="volume_up">Volume up</string>
-    <string name="volume_down">Volume down</string>
-    <string name="cancel">Cancel</string>
+    <string name="voice">Voice</string>
+    <string name="keyboard">Keyboard</string>
+    <string name="apps">Apps</string>
+    <!-- Read aloud, such as "Volume 4 of 15". -->
+    <string name="volume">Volume %1$d of %2$d</string>
+    <!-- On the volume bar of a TV that does not know how loud it is: the last step. -->
+    <string name="louder">+</string>
+    <string name="quieter">−</string>
+    <!-- The same, read aloud. -->
+    <string name="louder_spoken">Volume up</string>
+    <string name="quieter_spoken">Volume down</string>
     <string name="erase">Erase</string>
     <string name="reconnecting">Reconnecting</string>
     <string name="off">Off</string>
     <string name="pair_again">Pair again</string>
-    <string name="on_this_wifi">On this Wi-Fi</string>
-    <string name="enter_code">Enter the code shown on %1$s</string>
+    <!-- Read aloud for a TV that was found and can be added. -->
+    <string name="add">Add %1$s</string>
+    <string name="enter_code">Enter the code on the TV</string>
     <string name="wrong_code">Wrong code</string>
-    <string name="not_answering">%1$s is not answering</string>
+    <string name="not_answering">Not answering</string>
     <string name="too_many_attempts">Too many attempts, wait a while</string>
+    <!-- The app's own settings. Never "Settings" alone, because each remote has its own too. -->
+    <string name="app_settings">App settings</string>
+    <string name="licences">Licences</string>
+    <string name="remove">Remove</string>
+    <!-- Read aloud. %1$s is the TV's name. -->
+    <string name="remote_settings">Settings of %1$s</string>
+    <string name="name">Name</string>
+    <string name="close">Close</string>
+    <!-- Read aloud, in the order of TvHues. -->
+    <string-array name="colours">
+        <item>Blue</item>
+        <item>Amber</item>
+        <item>Green</item>
+        <item>Purple</item>
+        <item>Lime</item>
+        <item>Teal</item>
+        <item>Violet</item>
+        <item>Rose</item>
+    </string-array>
+    <!-- What each licence is for. -->
+    <string name="licence_ofl" translatable="false">Instrument Sans</string>
+    <string name="licence_bouncy_castle" translatable="false">Bouncy Castle</string>
+    <string name="licence_apache" translatable="false">Android Jetpack, Kotlin, Wire, Okio, Guava, JSpecify, Material Symbols</string>
 </resources>

@@ -1,0 +1,417 @@
+package app.houseremote
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.util.lerp
+import app.houseremote.protocol.Press
+import app.houseremote.protocol.Status
+import kotlin.math.roundToInt
+
+/** How much is left of Mute, Power and the arrow when the remote is a quarter of its way to being a card: nothing. */
+private const val GONE_BY = 4
+
+/** How far the keys shrink on a low screen before the D-pad does. */
+private const val LEAST_KEYS = .6f
+
+@Composable
+fun Status.word() =
+    when (this) {
+        Status.Connected -> null
+        Status.Reconnecting -> stringResource(R.string.reconnecting)
+        Status.Off -> stringResource(R.string.off)
+        Status.NotPaired -> stringResource(R.string.pair_again)
+    }
+
+/** What the keys of a remote do. On a card they do nothing. */
+class RemoteActions(
+    val onKey: (Int, Press) -> Unit = { _, _ -> },
+    val onVoice: () -> Unit = {},
+    val onKeyboard: () -> Unit = {},
+    val onPower: () -> Unit = {},
+    val onSelector: (Press) -> Unit = {},
+    val onSelectorPressed: (Boolean) -> Unit = {},
+)
+
+/** The phone's keyboard is not one of them. */
+private val bars
+    @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+
+/** The screen without the system's bars. */
+@Composable fun Modifier.insideTheBars() = widthIn(max = Sizes.widest).windowInsetsPadding(bars)
+
+/**
+ * The remote of [tv], as big as the screen. [open] is what lies over it. [card] is how much of a card it is, from 0 to
+ * 1: a card has only the name above the D-pad, big enough to be read when the card is made smaller. The keyboard key is
+ * lit while [isTyping], and while the TV [hasField], the D-pad makes room for the phone's keyboard. [onHead] is told
+ * how high the top row is, and [underHead] is what appears right under it.
+ */
+@Composable
+fun TvRemote(
+    tv: Tv?,
+    card: () -> Float,
+    open: Panel? = null,
+    isTyping: Boolean = false,
+    hasField: Boolean = false,
+    actions: RemoteActions = RemoteActions(),
+    onHead: (Int) -> Unit = {},
+    underHead: @Composable (Status?) -> Unit = {},
+) {
+    val look = LocalLook.current
+    // Without the key, a TV that was just chosen would have the status of the one before it for a moment.
+    val status = tv?.let { key(it) { it.connection.status.collectAsState().value } }
+    val listening = tv?.let { key(it) { it.connection.listening.collectAsState().value } } ?: false
+    val menuOpen = open is Panel.Menu
+    val lit by animateFloatAsState(if (status == Status.Connected) 1f else 0f, tween(300), label = "lit")
+    val greys = between(look.notConnected, look.connected, lit)
+    val tvColor = look.of(tv?.saved)
+    val breath = breath(tv, status)
+    val remoteLeft by animateFloatAsState(if (open != null) look.faded else 1f, tween(250), label = "remote")
+    val selectorLeft by
+        animateFloatAsState(if (open == null || menuOpen) 1f else look.faded, tween(250), label = "selector")
+
+    Box(Modifier.fillMaxSize().background(look.screen), Alignment.TopCenter) {
+        Column(Modifier.insideTheBars().padding(horizontal = Sizes.side, vertical = Sizes.edge)) {
+            Box(Modifier.fillMaxWidth().onSizeChanged { onHead(it.height) }) {
+                val beside = Modifier.graphicsLayer { alpha = remoteLeft * leftOnCard(card()) }
+                RoundKey(R.drawable.mute, stringResource(R.string.mute), greys, beside.align(Alignment.CenterStart)) {
+                    actions.onKey(Code.MUTE, it)
+                }
+                Selector(
+                    name = tv?.name ?: stringResource(R.string.add_tv),
+                    word = status?.word(),
+                    open = menuOpen,
+                    color = tvColor,
+                    filled = status == Status.Connected || tv == null,
+                    hold = if (tv != null) Hold.Open else Hold.No,
+                    card = card,
+                    Modifier.selectorPlace(card).graphicsLayer { alpha = selectorLeft },
+                    actions,
+                )
+                PowerKey(greys, beside.align(Alignment.CenterEnd), actions.onPower)
+            }
+            Box(Modifier.weight(1f).graphicsLayer { alpha = remoteLeft }) {
+                val circle = tvColor.plain.takeIf { status == Status.Reconnecting }
+                Remote(
+                    greys,
+                    circle,
+                    breath,
+                    voice = tvColor.takeIf { listening },
+                    keyboard = tvColor.takeIf { isTyping },
+                    hasField,
+                    actions,
+                )
+                underHead(status)
+            }
+        }
+    }
+}
+
+private fun leftOnCard(card: Float) = (1 - card * GONE_BY).coerceAtLeast(0f)
+
+/** Between Mute and Power. On a card it takes their room, and grows upwards and downwards without moving the D-pad. */
+private fun Modifier.selectorPlace(card: () -> Float) = layout { measurable, constraints ->
+    val side = lerp(Sizes.top + Sizes.topGap, CardParts.side, card()).roundToPx()
+    val more = lerp(0.dp, CardParts.name - Sizes.top, card()).roundToPx()
+    val selector =
+        measurable.measure(
+            Constraints.fixedWidth(constraints.maxWidth - 2 * side).copy(minHeight = Sizes.top.roundToPx() + more),
+        )
+    layout(constraints.maxWidth, selector.height - more) {
+        selector.place(side, -(more * CardParts.NAME_UP).roundToInt())
+    }
+}
+
+/** The name in the middle of the selector, with room for the arrow. On a card it is bigger and there is no arrow. */
+private fun Modifier.namePlace(card: () -> Float) = layout { measurable, constraints ->
+    val scale = lerp(1f, CardParts.NAME_SIZE, card())
+    val beside = lerp(Sizes.besideName, CardParts.besideName, card()).roundToPx()
+    val room = ((constraints.maxWidth - 2 * beside) / scale).toInt().coerceAtLeast(0)
+    val name = measurable.measure(Constraints(maxWidth = room))
+    layout(constraints.maxWidth, name.height) {
+        name.placeWithLayer((constraints.maxWidth - name.width) / 2, 0) {
+            scaleX = scale
+            scaleY = scale
+        }
+    }
+}
+
+/** Breathes once when [tv] is turned on or off. */
+@Composable
+private fun breath(tv: Tv?, status: Status?): Modifier {
+    val size = remember { Animatable(1f) }
+    var before by remember(tv) { mutableStateOf(status) }
+    LaunchedEffect(tv, status) {
+        val was = before
+        before = status
+        when {
+            was == Status.Off && status == Status.Connected -> size.animateTo(1f, breathIn(size.value))
+            was == Status.Connected && status == Status.Off -> size.animateTo(1f, breathOut(size.value))
+            else -> size.snapTo(1f)
+        }
+    }
+    return Modifier.graphicsLayer {
+        scaleX = size.value
+        scaleY = size.value
+    }
+}
+
+@Composable
+private fun RoundKey(
+    icon: Int,
+    label: String,
+    greys: Greys,
+    modifier: Modifier = Modifier,
+    color: Color = greys.icon,
+    pressedColor: Color = LocalLook.current.ink,
+    line: () -> Color = { Color.Transparent },
+    onKey: (Press) -> Unit,
+) =
+    Key(
+        label,
+        modifier.size(Sizes.top),
+        greys.button,
+        LocalLook.current.raised,
+        round = true,
+        line = line,
+        onKey = onKey,
+    ) { pressed ->
+        Icon(icon, Sizes.topIcon, if (pressed) pressedColor else color)
+    }
+
+/** Its edge lights up for a moment on each press, like the light on a real remote. */
+@Composable
+private fun PowerKey(greys: Greys, modifier: Modifier, onPress: () -> Unit) {
+    val red = LocalLook.current.connected.power
+    var presses by remember { mutableIntStateOf(0) }
+    val light = remember { Animatable(0f) }
+    LaunchedEffect(presses) { if (presses > 0) light.animateTo(0f, pulse(light.value)) }
+    RoundKey(
+        R.drawable.power,
+        stringResource(R.string.power),
+        greys,
+        modifier.dropShadow(CircleShape) {
+            radius = Sizes.light.toPx()
+            spread = -Sizes.lightInwards.toPx()
+            color = red
+            alpha = light.value
+        },
+        color = greys.power,
+        pressedColor = greys.power,
+        line = { red.copy(alpha = light.value) },
+    ) {
+        presses++
+        onPress()
+    }
+}
+
+/** The TV that gets the keys. Opens the menu of all TVs, and held, all remotes side by side. */
+@Composable
+private fun Selector(
+    name: String,
+    word: String?,
+    open: Boolean,
+    color: TvColor,
+    filled: Boolean,
+    hold: Hold,
+    card: () -> Float,
+    modifier: Modifier,
+    actions: RemoteActions,
+) {
+    val look = LocalLook.current
+    val turn by animateFloatAsState(if (open) 180f else 0f, tween(300, easing = Settle), label = "arrow")
+    val surface by
+        animateColorAsState(if (filled) color.fill else look.notConnected.button, tween(300), label = "surface")
+    val text by animateColorAsState(if (filled) color.onFill else color.muted, tween(300), label = "text")
+    val line by animateColorAsState(if (filled) color.fill else color.line, tween(300), label = "line")
+    Key(
+        listOfNotNull(name, word).joinToString(),
+        modifier,
+        surface,
+        look.pressedArrow.compositeOver(surface),
+        pressedCorner = Dp.Infinity,
+        line = { line },
+        hold = hold,
+        held = color.held,
+        onPressed = actions.onSelectorPressed,
+        onKey = actions.onSelector,
+    ) {
+        Box(Modifier.fillMaxWidth(), Alignment.Center) {
+            Column(Modifier.namePlace(card), horizontalAlignment = Alignment.CenterHorizontally) {
+                Words(name, Type.tvName, text, least = Type.leastTvName)
+                if (word != null) Words(word, Type.state, look.underTvName)
+            }
+            Icon(
+                R.drawable.down,
+                Sizes.topIcon,
+                text,
+                Modifier.align(Alignment.CenterEnd).padding(end = Sizes.besideArrow).graphicsLayer {
+                    rotationZ = turn
+                    alpha = leftOnCard(card())
+                },
+            )
+        }
+    }
+}
+
+/**
+ * The D-pad and the keys. On a low screen the keys shrink first, then the D-pad. [circle] is the colour of the circle
+ * that goes round Select while reconnecting. [breath] is what each part does when the TV is turned on or off. [voice]
+ * and [keyboard] are the colours of those keys while they are on. While the TV [hasField], the phone's keyboard and the
+ * [TypingBar] lie over the keys, and the D-pad goes up to the middle of the room that they leave.
+ */
+@Composable
+private fun Remote(
+    greys: Greys,
+    circle: Color?,
+    breath: Modifier,
+    voice: TvColor?,
+    keyboard: TvColor?,
+    hasField: Boolean,
+    actions: RemoteActions,
+) =
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val whole = maxHeight
+        val dial = maxWidth * DialParts.SHARE
+        val keys = ((maxHeight - dial - Sizes.aroundDial) / Sizes.keys).coerceIn(LEAST_KEYS, 1f)
+        val typing = animateFloatAsState(if (hasField) 1f else 0f, tween(400, easing = Settle), label = "typing")
+        val bars = bars
+        val barsAndKeyboard = WindowInsets.safeDrawing
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val size = min(dial, maxHeight - Sizes.aroundDial)
+                val above = (maxHeight - size) * Sizes.ABOVE_DIAL
+                val makesRoom = Modifier.graphicsLayer {
+                    val keyboardHeight = (barsAndKeyboard.getBottom(this) - bars.getBottom(this)).toDp()
+                    val room = whole + Sizes.edge - keyboardHeight - Sizes.typing - Sizes.aroundTyping * 2
+                    val small = min(size, room - Sizes.aroundSmallDial).coerceAtLeast(0.dp)
+                    scaleX = lerp(1f, small / size, typing.value)
+                    scaleY = scaleX
+                    translationY = min(room / 2 - above - size / 2, 0.dp).toPx() * typing.value
+                }
+                Box(Modifier.align(Alignment.TopCenter).padding(top = above).then(makesRoom)) {
+                    Dial(size, greys, circle, breath, actions.onKey)
+                }
+            }
+            Box(Modifier.graphicsLayer { alpha = 1 - typing.value }) {
+                Keys(keys, greys, breath, voice, keyboard, actions)
+                // Out of sight, the keys get no touches.
+                if (hasField) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures {} })
+            }
+        }
+    }
+
+@Composable
+private fun Keys(
+    scale: Float,
+    greys: Greys,
+    breath: Modifier,
+    voice: TvColor?,
+    keyboard: TvColor?,
+    actions: RemoteActions,
+) {
+    @Composable
+    fun RowScope.place(weight: Float, height: Dp) = Modifier.weight(weight).height(height * scale).then(breath)
+
+    @Composable
+    fun RemoteKey(icon: Int, iconSize: Dp, label: String, place: Modifier, code: Int, hold: Hold = Hold.No) =
+        Key(label, place, greys.button, hold = hold, onKey = { actions.onKey(code, it) }) { pressed ->
+            Icon(icon, iconSize, if (pressed) LocalLook.current.ink else greys.icon)
+        }
+
+    Column(verticalArrangement = Arrangement.spacedBy(Sizes.rowGap * scale)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sizes.keyGap), Alignment.CenterVertically) {
+            val side = place(Sizes.BACK_WEIGHT, Sizes.back)
+            val home = place(Sizes.HOME_WEIGHT, Sizes.home)
+            RemoteKey(R.drawable.back, Sizes.backIcon, stringResource(R.string.back), side, Code.BACK)
+            RemoteKey(
+                R.drawable.home,
+                Sizes.homeIcon,
+                stringResource(R.string.home),
+                home,
+                Code.HOME,
+                Hold.LongPress,
+            )
+            // Works as the finger lands, so that it can be tapped or held while talking.
+            LitKey(R.drawable.voice, Sizes.backIcon, stringResource(R.string.voice), side, greys, voice, Hold.Repeat) {
+                actions.onVoice()
+            }
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sizes.keyGap)) {
+            val low = place(1f, Sizes.lowKey)
+            LitKey(R.drawable.keyboard, Sizes.lowIcon, stringResource(R.string.keyboard), low, greys, keyboard) {
+                actions.onKeyboard()
+            }
+            RemoteKey(R.drawable.apps, Sizes.lowIcon, stringResource(R.string.apps), low, Code.APPS)
+        }
+    }
+}
+
+/** A key for something that can be on. [on] is its colour meanwhile. */
+@Composable
+private fun LitKey(
+    icon: Int,
+    iconSize: Dp,
+    label: String,
+    modifier: Modifier,
+    greys: Greys,
+    on: TvColor?,
+    hold: Hold = Hold.No,
+    onTap: () -> Unit,
+) {
+    val lit by animateFloatAsState(if (on != null) 1f else 0f, tween(300), label = "lit")
+    var last by remember { mutableStateOf(on) }
+    if (on != null) last = on // the colour it fades from
+    val surface = lerp(greys.button, last?.fill ?: greys.button, lit)
+    Key(label, modifier, surface, hold = hold, onKey = { if (it == Press.Tap) onTap() }) { pressed ->
+        val color = lerp(greys.icon, last?.onFill ?: greys.icon, lit)
+        Icon(icon, iconSize, if (pressed && on == null) LocalLook.current.ink else color)
+    }
+}
