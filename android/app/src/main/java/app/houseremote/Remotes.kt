@@ -36,6 +36,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -120,6 +121,11 @@ private const val ANSWER_MS = 4_000L
 /** A Shield takes its code no longer than this. */
 private const val SHIELD_CODE_MS = 60_000L
 
+/**
+ * A TV that has not shown up by now is probably not there. A Shield was missing from a search of 9 seconds, not of 20.
+ */
+private const val LONG_SEARCH_MS = 20_000L
+
 /** All paired TVs, the chosen one, the ones that can be added, and what is open over the remote. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class Remotes(private val context: Context) {
@@ -134,7 +140,8 @@ class Remotes(private val context: Context) {
     private val chosen = MutableStateFlow<Tv?>(null)
     private val foundTvs = MutableStateFlow<List<FoundTv>>(emptyList())
     private val openPanel = MutableStateFlow<Panel?>(null)
-    private val online = MutableStateFlow(false)
+    private val hasNetwork = MutableStateFlow(false)
+    private val isSearchLong = MutableStateFlow(false)
     private var pairing: Job? = null
     private val codes = Channel<String>(Channel.CONFLATED)
 
@@ -146,6 +153,9 @@ class Remotes(private val context: Context) {
     /** Seen on this Wi-Fi, also those that are paired. */
     val found: StateFlow<List<FoundTv>> = foundTvs.asStateFlow()
     val panel: StateFlow<Panel?> = openPanel.asStateFlow()
+    val hasWifi: StateFlow<Boolean> = hasNetwork.asStateFlow()
+    /** Whether the search has gone on for so long that a TV would have been found. It goes on after that. */
+    val hasSearchedLong: StateFlow<Boolean> = isSearchLong.asStateFlow()
 
     init {
         val before = saved.load()
@@ -154,7 +164,7 @@ class Remotes(private val context: Context) {
         chosen.value?.connection?.select(true)
         wifi =
             Wifi(context) { network ->
-                online.value = network != null
+                hasNetwork.value = network != null
                 if (network == null) foundTvs.value = emptyList()
                 hops.add(if (network != null) "Wi-Fi found, network $network" else "Wi-Fi lost")
                 for (tv in tvList.value) if (network != null) tv.connection.networkFound()
@@ -268,11 +278,21 @@ class Remotes(private val context: Context) {
             if (list.isEmpty()) flowOf(true)
             else combine(list.map { it.connection.status }) { states -> states.any { it == Status.Reconnecting } }
         }
-        combine(visible, online, openPanel, somethingMissing) { visible, online, panel, missing ->
-                visible && online && (panel is Panel.Menu || missing)
+        combine(visible, hasNetwork, openPanel, somethingMissing) { visible, hasWifi, panel, missing ->
+                visible && hasWifi && (panel is Panel.Menu || missing)
             }
             .distinctUntilChanged()
-            .collectLatest { needed -> if (needed) search(context).collect(::found) }
+            .collectLatest { needed ->
+                isSearchLong.value = false
+                if (!needed) return@collectLatest
+                coroutineScope {
+                    launch {
+                        delay(LONG_SEARCH_MS)
+                        isSearchLong.value = true
+                    }
+                    search(context).collect(::found)
+                }
+            }
     }
 
     /** A wrong match is harmless: the connection accepts only the key that was saved at pairing. */
@@ -514,7 +534,7 @@ class Remotes(private val context: Context) {
             reset.connection.close()
             saved.forgetApps(reset.saved)
         }
-        if (online.value) new.connection.networkFound()
+        if (hasNetwork.value) new.connection.networkFound()
         if (visible.value) new.connection.show()
         return new
     }

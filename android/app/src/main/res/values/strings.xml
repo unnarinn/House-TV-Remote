@@ -28,6 +28,8 @@
     <string name="quieter_spoken">Volume down</string>
     <string name="erase">Erase</string>
     <string name="reconnecting">Reconnecting</string>
+    <string name="no_wifi">No Wi-Fi</string>
+    <string name="no_tv_found">No TV found</string>
     <string name="off">Off</string>
     <string name="pair_again">Pair again</string>
     <!-- Read aloud for a TV that was found and can be added. -->

@@ -69,6 +69,7 @@ fun Status.word() =
     when (this) {
         Status.Connected -> null
         Status.Reconnecting -> stringResource(R.string.reconnecting)
+        Status.NoWifi -> stringResource(R.string.no_wifi)
         Status.Off -> stringResource(R.string.off)
         Status.NotPaired -> stringResource(R.string.pair_again)
     }

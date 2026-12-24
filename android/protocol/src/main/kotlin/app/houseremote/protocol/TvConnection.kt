@@ -43,6 +43,9 @@ enum class Status {
     Connected,
     Off,
     Reconnecting,
+
+    /** The phone itself has none, so nothing can be tried. */
+    NoWifi,
     NotPaired,
 }
 
@@ -163,7 +166,7 @@ class TvConnection(
     private val retry = Timer { connect() }
     private val quiet = Timer { suspect() }
     private val dead = Timer { drop() }
-    private val trouble = Timer { shown.value = Status.Reconnecting }
+    private val trouble = Timer { showTrouble() }
     private val volumeRepeat = Timer { repeatVolumeDown() }
 
     init {
@@ -211,6 +214,7 @@ class TvConnection(
 
     fun networkLost() = post {
         online = false
+        if (shown.value == Status.Reconnecting) showTrouble()
         if (phase != Phase.Idle && phase != Phase.NotPaired) {
             disconnect()
             enter(Phase.Waiting)
@@ -220,6 +224,7 @@ class TvConnection(
     /** A new network: a link over the old one is worthless even if it has not failed yet. */
     fun networkFound() = post {
         online = true
+        if (shown.value == Status.NoWifi) showTrouble()
         if (phase != Phase.Idle && phase != Phase.NotPaired) {
             disconnect()
             retries = 0
@@ -665,6 +670,10 @@ class TvConnection(
             else -> if (!inTrouble) trouble.start(SHOW_TROUBLE_MS)
         }
         publish()
+    }
+
+    private fun showTrouble() {
+        shown.value = if (online) Status.Reconnecting else Status.NoWifi
     }
 
     private fun publish() {

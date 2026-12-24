@@ -159,11 +159,23 @@ private fun ColumnScope.Rows(remotes: Remotes, onPressed: (Boolean) -> Unit) {
                         remotes.pair(tv)
                     }
                 }
-                if (new.isEmpty())
-                    Box(Modifier.fillMaxWidth().height(Sizes.row), Alignment.Center) {
-                        LoadingCircle(Sizes.rowIcon, Sizes.boxLine, look.ink)
-                    }
+                if (new.isEmpty()) NoneYet(remotes)
             }
+        }
+    }
+}
+
+/** Stands where the first TV will be, until one is found. */
+@Composable
+private fun NoneYet(remotes: Remotes) {
+    val look = LocalLook.current
+    val hasWifi by remotes.hasWifi.collectAsState()
+    val hasSearchedLong by remotes.hasSearchedLong.collectAsState()
+    Box(Modifier.fillMaxWidth().heightIn(min = Sizes.row), Alignment.Center) {
+        when {
+            !hasWifi -> Words(stringResource(R.string.no_wifi), Type.sheetText, look.quiet)
+            hasSearchedLong -> Words(stringResource(R.string.no_tv_found), Type.sheetText, look.quiet)
+            else -> LoadingCircle(Sizes.rowIcon, Sizes.boxLine, look.ink)
         }
     }
 }

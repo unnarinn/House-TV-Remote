@@ -139,6 +139,32 @@ class TvConnectionTest {
     }
 
     @Test
+    fun `trouble says whether it is the phone that has no Wi-Fi, also when that changes`() = runTest {
+        val tv = start()
+        ready()
+        tv.networkLost()
+        wait(999)
+        assertEquals(Status.Connected, tv.status.value)
+        wait(1)
+        assertEquals(Status.NoWifi, tv.status.value)
+        tv.networkFound()
+        runCurrent()
+        assertEquals(Status.Reconnecting, tv.status.value)
+        tv.networkLost()
+        runCurrent()
+        assertEquals(Status.NoWifi, tv.status.value)
+    }
+
+    @Test
+    fun `losing the Wi-Fi does not hide that a TV has to be paired again`() = runTest {
+        val tv = start()
+        repeat(2) { fail(NotPairedException(IOException())) }
+        tv.networkLost()
+        wait(1_000)
+        assertEquals(Status.NotPaired, tv.status.value)
+    }
+
+    @Test
     fun `a link that goes silent without closing is replaced`() = runTest {
         start()
         val silent = ready()

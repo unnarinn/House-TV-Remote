@@ -2,6 +2,10 @@ package app.houseremote
 
 import android.Manifest
 import android.animation.ValueAnimator
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,6 +71,9 @@ object Code {
 }
 
 private const val VOLUME_SHOWN_MS = 1_500L
+
+/** Nobody reads a question and answers it sooner than this. Android by itself took 22 to 98 ms on a slow emulator. */
+private const val FASTEST_FINGER_MS = 500L
 
 /** [volumeTouches] changes for as long as one of the phone's volume buttons is down. */
 @Composable
@@ -142,16 +149,15 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
 @Composable
 private fun actions(remotes: Remotes, onSelectorPressed: (Boolean) -> Unit): RemoteActions {
     val context = LocalContext.current
-    val talk = { remotes.current.value?.connection?.voice() }
-    val askForMicrophone =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) talk() }
+    val talk: () -> Unit = { remotes.current.value?.connection?.voice() }
+    val askForMicrophone = askForMicrophone(talk)
     return RemoteActions(
         onKey = { code, press -> remotes.current.value?.connection?.press(code, press) },
         onVoice = {
             when {
                 remotes.current.value == null -> {}
                 context.mayRecord() -> talk()
-                else -> askForMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+                else -> askForMicrophone()
             }
         },
         onKeyboard = { if (remotes.panel.value is Panel.Typing) remotes.closePanel() else remotes.openTyping() },
@@ -166,6 +172,34 @@ private fun actions(remotes: Remotes, onSelectorPressed: (Boolean) -> Unit): Rem
         },
         onSelectorPressed = onSelectorPressed,
     )
+}
+
+/**
+ * Asks for the microphone, and does [talk] when it is given. Once it is refused for good, which on most phones takes
+ * two refusals, Android shows no question any more, and says so only by answering at once. Then the app's page in the
+ * phone's settings opens, where it can still be given.
+ */
+@Composable
+private fun askForMicrophone(talk: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    var askedAt by remember { mutableStateOf<Long?>(null) }
+    val question =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isGiven ->
+            val wasInstant = askedAt?.let { SystemClock.elapsedRealtime() - it < FASTEST_FINGER_MS } == true
+            askedAt = null
+            if (isGiven) {
+                talk()
+            } else if (wasInstant) {
+                val page = Uri.fromParts("package", context.packageName, null)
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, page))
+            }
+        }
+    return {
+        if (askedAt == null) { // Android answers a second question at once, with no, while the first is open
+            askedAt = SystemClock.elapsedRealtime()
+            question.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 }
 
 /** How much of its size the remote has: less while its name is held, and least as a card. */
