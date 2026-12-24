@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs>
+  <radialGradient id="g1" gradientUnits="userSpaceOnUse" cx="50" cy="50" r="50"><stop offset="0" stop-color="#3271ee" stop-opacity="0.28"/><stop offset="0.78" stop-color="#3271ee" stop-opacity="0.28"/><stop offset="0.8" stop-color="#3271ee" stop-opacity="0.23"/><stop offset="0.82" stop-color="#3271ee" stop-opacity="0.17"/><stop offset="0.84" stop-color="#3271ee" stop-opacity="0.12"/><stop offset="0.86" stop-color="#3271ee" stop-opacity="0.08"/><stop offset="0.88" stop-color="#3271ee" stop-opacity="0.05"/><stop offset="0.9" stop-color="#3271ee" stop-opacity="0.03"/><stop offset="0.92" stop-color="#3271ee" stop-opacity="0.01"/><stop offset="0.96" stop-color="#3271ee" stop-opacity="0"/><stop offset="1" stop-color="#3271ee" stop-opacity="0"/></radialGradient>
+  <linearGradient id="g2" gradientUnits="userSpaceOnUse" x1="50" y1="11" x2="50" y2="89"><stop offset="0" stop-color="#1e1e20"/><stop offset="1" stop-color="#161618"/></linearGradient>
+</defs>
+<rect width="100" height="100" fill="#080809"/>
+<circle cx="50" cy="50" r="50" fill="url(#g1)"/>
+<circle cx="50" cy="50" r="39" fill="url(#g2)"/>
+<path transform="translate(37 35.4) scale(0.02708)" d="M480-528 324-372q-11 11-28 11t-28-11q-11-11-11-28t11-28l184-184q12-12 28-12t28 12l184 184q11 11 11 28t-11 28q-11 11-28 11t-28-11L480-528Z" fill="#cdd0d6"/>
+<path transform="translate(64.6 63) scale(0.02708)" d="M504-480 348-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L404-268q-11 11-28 11t-28-11q-11-11-11-28t11-28l156-156Z" fill="#cdd0d6"/>
+<path transform="translate(37 90.6) scale(0.02708)" d="M480-361q-8 0-15-2.5t-13-8.5L268-556q-11-11-11-28t11-28q11-11 28-11t28 11l156 156 156-156q11-11 28-11t28 11q11 11 11 28t-11 28L508-372q-6 6-13 8.5t-15 2.5Z" fill="#cdd0d6"/>
+<path transform="translate(9.4 63) scale(0.02708)" d="m432-480 156 156q11 11 11 28t-11 28q-11 11-28 11t-28-11L348-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l184-184q11-11 28-11t28 11q11 11 11 28t-11 28L432-480Z" fill="#cdd0d6"/>
+<circle cx="50" cy="50" r="16.68" fill="#080809"/>
+<circle cx="50" cy="50" r="16.01" fill="#cdd0d6"/>
+</svg>

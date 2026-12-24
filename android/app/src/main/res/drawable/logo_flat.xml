@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's icon for phones that show every icon in one colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="150"
+    android:viewportHeight="150">
+    <path
+        android:strokeColor="#ffffff"
+        android:pathData="M37.5,75a37.5,37.5 0,1 1,75 0a37.5,37.5 0,1 1,-75 0z"
+        android:strokeWidth="3" />
+    <group
+        android:scaleX="0.02708"
+        android:scaleY="0.02708"
+        android:translateX="62"
+        android:translateY="60.4">
+        <path
+            android:fillColor="#ffffff"
+            android:pathData="M480-528 324-372q-11 11-28 11t-28-11q-11-11-11-28t11-28l184-184q12-12 28-12t28 12l184 184q11 11 11 28t-11 28q-11 11-28 11t-28-11L480-528Z" />
+    </group>
+    <group
+        android:scaleX="0.02708"
+        android:scaleY="0.02708"
+        android:translateX="89.6"
+        android:translateY="88">
+        <path
+            android:fillColor="#ffffff"
+            android:pathData="M504-480 348-636q-11-11-11-28t11-28q11-11 28-11t28 11l184 184q6 6 8.5 13t2.5 15q0 8-2.5 15t-8.5 13L404-268q-11 11-28 11t-28-11q-11-11-11-28t11-28l156-156Z" />
+    </group>
+    <group
+        android:scaleX="0.02708"
+        android:scaleY="0.02708"
+        android:translateX="62"
+        android:translateY="115.6">
+        <path
+            android:fillColor="#ffffff"
+            android:pathData="M480-361q-8 0-15-2.5t-13-8.5L268-556q-11-11-11-28t11-28q11-11 28-11t28 11l156 156 156-156q11-11 28-11t28 11q11 11 11 28t-11 28L508-372q-6 6-13 8.5t-15 2.5Z" />
+    </group>
+    <group
+        android:scaleX="0.02708"
+        android:scaleY="0.02708"
+        android:translateX="34.4"
+        android:translateY="88">
+        <path
+            android:fillColor="#ffffff"
+            android:pathData="m432-480 156 156q11 11 11 28t-11 28q-11 11-28 11t-28-11L348-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l184-184q11-11 28-11t28 11q11 11 11 28t-11 28L432-480Z" />
+    </group>
+    <path
+        android:fillColor="#ffffff"
+        android:pathData="M58.99,75a16.01,16.01 0,1 1,32.02 0a16.01,16.01 0,1 1,-32.02 0z" />
+</vector>
