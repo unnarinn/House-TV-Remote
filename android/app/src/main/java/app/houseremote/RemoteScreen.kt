@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,8 +50,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.Status
@@ -72,6 +75,8 @@ object Code {
 
 private const val VOLUME_SHOWN_MS = 1_500L
 
+private const val NO_FIELD_SHOWN_MS = 2_000L
+
 /** Nobody reads a question and answers it sooner than this. Android by itself took 22 to 98 ms on a slow emulator. */
 private const val FASTEST_FINGER_MS = 500L
 
@@ -81,11 +86,15 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
     val current by remotes.current.collectAsState()
     val panel by remotes.panel.collectAsState()
     val isZoomedOut = panel.isZoomedOut
-    val typing = panel as? Panel.Typing
-    val field = typing?.let { key(it.tv) { it.tv.connection.field.collectAsState().value } }
-    val over = panel.takeUnless { isZoomedOut || typing != null }
+    val connection = current?.connection
+    val open = key(connection) { connection?.field?.collectAsState()?.value }
+    val wantsKeyboard = key(connection) { connection?.wantsKeyboard?.collectAsState()?.value } == true
+    val field = open.takeIf { wantsKeyboard && panel == null }
+    var inVain by remember(connection) { mutableIntStateOf(0) } // touches on Keyboard with nothing to type in
 
-    BackHandler(panel != null) { remotes.closePanel() }
+    BackHandler(panel != null || field != null) {
+        if (panel != null) remotes.closePanel() else connection?.showKeyboard(false)
+    }
 
     CompositionLocalProvider(LocalLook provides lookOfThePhone()) {
         val look = LocalLook.current
@@ -103,7 +112,11 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
         val isAway by remember { derivedStateOf { size < CardParts.HELD } }
         var headHeight by remember { mutableIntStateOf(0) }
         var appSettingsButton by remember { mutableStateOf(Rect.Zero) }
-        val actions = actions(remotes, onSelectorPressed = { held = it })
+        val onKeyboard: () -> Unit = {
+            if (open != null) connection?.showKeyboard(true)
+            else if (connection?.status?.value == Status.Connected) inVain++
+        }
+        val actions = actions(remotes, onKeyboard, onSelectorPressed = { held = it })
 
         Box(Modifier.fillMaxSize().background(look.behindCards)) {
             Box(
@@ -114,8 +127,7 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
                 TvRemote(
                     current,
                     { cardPart(size) },
-                    over,
-                    isTyping = typing != null,
+                    panel.takeUnless { isZoomedOut },
                     hasField = field != null,
                     actions,
                     { headHeight = it },
@@ -124,7 +136,10 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
                         val volume by tv.connection.volume.collectAsState()
                         val step by tv.connection.volumeStep.collectAsState()
                         val color = look.of(tv.saved).plain
-                        VolumeBar(volume, step, status == Status.Connected, color, volumeTouches)
+                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                            VolumeBar(volume, step, status == Status.Connected, color, volumeTouches)
+                            NothingToTypeIn(inVain, hasField = field != null)
+                        }
                     }
                 }
                 val underHead = with(LocalDensity.current) { headHeight.toDp() } + Sizes.edge + Sizes.menuTop
@@ -136,10 +151,7 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
             }
             if (isZoomedOut || isAway)
                 Cards(remotes, panel, { size }, { up }, { card }, onAppSettings = { appSettingsButton = it })
-            TypingBar(field, look.of(typing?.tv?.saved).plain, typing?.tv?.connection) {
-                // The keyboard also goes away because something else was opened, and that has to stay.
-                if (remotes.panel.value is Panel.Typing) remotes.closePanel()
-            }
+            TypingBar(field, look.of(current?.saved).plain, connection)
             BottomSheet(panel, look.of(current?.saved).plain, remotes)
             AppSettings(panel as? Panel.AppSettings, appSettingsButton, remotes)
         }
@@ -147,7 +159,11 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
 }
 
 @Composable
-private fun actions(remotes: Remotes, onSelectorPressed: (Boolean) -> Unit): RemoteActions {
+private fun actions(
+    remotes: Remotes,
+    onKeyboard: () -> Unit,
+    onSelectorPressed: (Boolean) -> Unit,
+): RemoteActions {
     val context = LocalContext.current
     val talk: () -> Unit = { remotes.current.value?.connection?.voice() }
     val askForMicrophone = askForMicrophone(talk)
@@ -160,7 +176,7 @@ private fun actions(remotes: Remotes, onSelectorPressed: (Boolean) -> Unit): Rem
                 else -> askForMicrophone()
             }
         },
-        onKeyboard = { if (remotes.panel.value is Panel.Typing) remotes.closePanel() else remotes.openTyping() },
+        onKeyboard = onKeyboard,
         onApps = remotes::openApps,
         onPower = { remotes.current.value?.connection?.power() },
         onSelector = { press ->
@@ -260,6 +276,22 @@ private fun VolumeBar(volume: Volume?, step: VolumeStep?, connected: Boolean, co
             }
             if (known != null) Words(known.level.toString(), Type.volume, look.quiet)
             else Words(stringResource(if (louder) R.string.louder else R.string.quieter), Type.volumeSign, look.quiet)
+        }
+    }
+}
+
+/** Says so for a moment each time [touches] goes up, unless a field opens meanwhile. */
+@Composable
+private fun NothingToTypeIn(touches: Int, hasField: Boolean) {
+    var isShown by remember { mutableStateOf(false) }
+    LaunchedEffect(touches) {
+        isShown = touches > 0
+        delay(NO_FIELD_SHOWN_MS)
+        isShown = false
+    }
+    AnimatedVisibility(isShown && !hasField, enter = fadeIn(tween(120)), exit = fadeOut()) {
+        Box(Modifier.height(Sizes.volume).semantics { liveRegion = LiveRegionMode.Polite }, Alignment.Center) {
+            Words(stringResource(R.string.no_text_field), Type.sheetText, LocalLook.current.quiet)
         }
     }
 }

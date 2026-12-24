@@ -44,7 +44,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -89,9 +88,6 @@ sealed interface Panel {
 
     /** The [apps] of [tv], which are asked for with [pass] on a Shield. [failed] when it did not answer. */
     data class Apps(val tv: Tv, val apps: List<TvApp>, val pass: ShieldPass?, val failed: Boolean = false) : Panel
-
-    /** Typing on [tv] is on. The screen changes only while the TV has a text field open. */
-    data class Typing(val tv: Tv) : Panel
 
     /** The remotes side by side. */
     data object Cards : Panel
@@ -173,7 +169,6 @@ class Remotes(private val context: Context) {
         scope.launch { saved.identity } // making it takes a moment, so it is ready before the first pairing
         scope.launch { searchWhenNeeded() }
         scope.launch { recordWhileTvListens() }
-        scope.launch { typeWhileOpen() }
     }
 
     /** How many of the app's screens are open. Opened again right after it was left, it has two for a moment. */
@@ -253,22 +248,6 @@ class Remotes(private val context: Context) {
                 connection.voiceOver()
             }
 
-    /** Typing is on only while its panel is open, which closes together with the text field on the TV. */
-    private suspend fun typeWhileOpen() =
-        openPanel
-            .map { (it as? Panel.Typing)?.tv }
-            .distinctUntilChanged()
-            .collectLatest { tv ->
-                if (tv == null) return@collectLatest
-                tv.connection.typing(true)
-                try {
-                    tv.connection.field.dropWhile { it == null }.first { it == null }
-                    openPanel.compareAndSet(Panel.Typing(tv), null)
-                } finally {
-                    tv.connection.typing(false)
-                }
-            }
-
     /**
      * Looks for TVs while the menu is open, while a paired one cannot be reached, because its address may be new, and
      * before the first one is paired, so that the menu has them when it opens.
@@ -313,10 +292,6 @@ class Remotes(private val context: Context) {
 
     fun openMenu() {
         openPanel.value = Panel.Menu()
-    }
-
-    fun openTyping() {
-        chosen.value?.let { openPanel.value = Panel.Typing(it) }
     }
 
     /** Goes one step back: from what lies over the cards to the cards, and from anything else to the remote. */

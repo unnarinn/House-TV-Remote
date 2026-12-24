@@ -37,6 +37,8 @@ private open class Ears : LinkListener {
 
     override fun fieldOpened(field: TvField?) = Unit
 
+    override fun keyboardMoved(isUp: Boolean) = Unit
+
     override fun textChanged(counter: Int, text: String, byPhone: Boolean) = Unit
 
     override fun closed() = Unit
@@ -232,18 +234,25 @@ class WireTest {
     @Test
     fun `a text field is read, written and entered, also after something was said`() = runBlocking {
         tv.field = FieldReport(Editor(1, 0x10001, 0x10000003, "Search"), TextState(4, "du"))
+        tv.keyboardUp = true
         val link = open(pairedPhone())
         val fields = CopyOnWriteArrayList<TvField?>()
+        val keyboard = CopyOnWriteArrayList<Boolean>()
         link.listen(
             object : Ears() {
                 override fun fieldOpened(field: TvField?) {
                     fields += field
                 }
+
+                override fun keyboardMoved(isUp: Boolean) {
+                    keyboard += isUp
+                }
             },
         )
         assertFalse(tv.takesText)
         link.setTyping(true)
-        until { fields.isNotEmpty() }
+        until { keyboard.isNotEmpty() }
+        assertEquals(listOf(true), keyboard)
         assertEquals(TvField(1, 4, "du", "Search", action = 3, Writing.Words, isSecret = false), fields.single())
         link.startVoice(-1)
         link.stopVoice(-1)

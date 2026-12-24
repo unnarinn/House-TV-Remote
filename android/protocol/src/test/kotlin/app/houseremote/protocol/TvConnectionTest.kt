@@ -185,7 +185,6 @@ class TvConnectionTest {
             tv.press(OK, Press.Tap)
             wait(1_000)
         }
-        tv.typing(true)
         val field = openField(tv, link)!!
         repeat(10) {
             tv.write(field, "a".repeat(it + 1))
@@ -675,7 +674,6 @@ class TvConnectionTest {
     fun `letters are sent one after the other, and Enter does what the field asks for`() = runTest {
         val tv = start()
         val link = ready()
-        tv.typing(true)
         val field = openField(tv, link)!!
         tv.write(field, "d")
         tv.write(field, "du")
@@ -693,10 +691,37 @@ class TvConnectionTest {
     }
 
     @Test
+    fun `the phone's keyboard comes each time the TV's own does, and never without a field`() = runTest {
+        val tv = start()
+        val link = ready()
+        fun after(what: () -> Unit): Boolean {
+            what()
+            runCurrent()
+            return tv.wantsKeyboard.value
+        }
+        assertFalse("somebody passes a field", after { link.tv.fieldOpened(search()) })
+        assertTrue("Select is pressed on it", after { link.tv.keyboardMoved(true) })
+        assertFalse("put away on the phone", after { tv.showKeyboard(false) })
+        assertTrue("Select on the same field", after { link.tv.keyboardMoved(true) })
+        assertTrue("on to the next field", after { link.tv.fieldOpened(search(id = 2)) })
+        assertFalse("Back on the TV", after { link.tv.keyboardMoved(false) })
+        assertTrue("Keyboard is touched", after { tv.showKeyboard(true) })
+        assertFalse("the field closes", after { link.tv.fieldOpened(null) })
+        assertFalse("Keyboard without a field", after { tv.showKeyboard(true) })
+        assertFalse("somebody passes another field", after { link.tv.fieldOpened(search(id = 3)) })
+        link.tv.keyboardMoved(true)
+        tv.hide()
+        wait(1_000)
+        assertTrue("Android builds the screen anew", after { tv.show() })
+        tv.hide()
+        wait(5_000)
+        assertFalse("the app was left", after { tv.show() })
+    }
+
+    @Test
     fun `text that the TV changes itself replaces what was typed`() = runTest {
         val tv = start()
         val link = ready()
-        tv.typing(true)
         val before = openField(tv, link)!!
         tv.write(before, "dune")
         link.tv.textChanged(9, "", byPhone = false)
@@ -723,7 +748,6 @@ class TvConnectionTest {
             )) {
             val tv = start()
             val old = ready()
-            tv.typing(true)
             val field = openField(tv, old)!!
             tv.write(field, "du")
             runCurrent()
@@ -743,12 +767,11 @@ class TvConnectionTest {
     }
 
     @Test
-    fun `what the TV says about its fields after typing has stopped is dropped`() = runTest {
+    fun `only the TV on screen tells about its fields`() = runTest {
         val tv = start()
         val link = ready()
-        tv.typing(true)
         val field = openField(tv, link)!!
-        tv.typing(false)
+        tv.select(false)
         tv.write(field, "d")
         runCurrent()
         assertEquals(null, tv.field.value)

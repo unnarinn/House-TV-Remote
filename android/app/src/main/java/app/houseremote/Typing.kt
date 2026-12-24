@@ -40,7 +40,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,10 +57,9 @@ private val Dots = OutputTransformation { for (letter in 0 until length) replace
 
 /**
  * The text field that is open on the TV, on top of the phone's own keyboard. What is typed in it is typed on the TV.
- * [close] is called when the keyboard is put away.
  */
 @Composable
-fun BoxScope.TypingBar(field: TvField?, tint: Color, connection: TvConnection?, close: () -> Unit) {
+fun BoxScope.TypingBar(field: TvField?, tint: Color, connection: TvConnection?) {
     var last by remember { mutableStateOf(field) }
     if (field != null) last = field // what is on the screen while it goes away
     AnimatedVisibility(
@@ -75,9 +76,10 @@ fun BoxScope.TypingBar(field: TvField?, tint: Color, connection: TvConnection?, 
             text.setTextAndPlaceCursorAtEnd(connection?.typed.orEmpty())
             snapshotFlow { text.text.toString() }.collect { connection?.write(field, it) }
         }
-        ClosesWithTheKeyboard(close)
+        WatchTheKeyboard(field) { connection?.showKeyboard(false) }
         val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { focus.requestFocus() }
+        val isOpen = field != null
+        LaunchedEffect(isOpen) { if (isOpen) focus.requestFocus() }
         val look = LocalLook.current
         val spoken = shown.hint.ifEmpty { stringResource(R.string.keyboard) }
         BasicTextField(
@@ -114,18 +116,25 @@ fun BoxScope.TypingBar(field: TvField?, tint: Color, connection: TvConnection?, 
 }
 
 /**
- * Calls [close] as the keyboard starts to go away. One that floats takes no room, and is then only known to be gone.
+ * Calls [onPutAway] as the keyboard starts to go away from an open [field]. One that floats takes no room, and is then
+ * only known to be gone. It also goes away when the app is left, and comes back with it. As the phone turns dark or
+ * light or the window gets another size, it goes away right after that and comes back by itself.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ClosesWithTheKeyboard(close: () -> Unit) {
+private fun WatchTheKeyboard(field: TvField?, onPutAway: () -> Unit) {
     val density = LocalDensity.current
+    val window = LocalWindowInfo.current
     val isLeaving =
         WindowInsets.imeAnimationSource.getBottom(density) > 0 &&
             WindowInsets.imeAnimationTarget.getBottom(density) == 0
     val isUp = WindowInsets.isImeVisible && !isLeaving
-    var wasUp by remember { mutableStateOf(false) }
-    LaunchedEffect(isUp) { if (isUp) wasUp = true else if (wasUp) close() }
+    var upFor by remember { mutableStateOf<Int?>(null) }
+    val configuration = LocalConfiguration.current
+    LaunchedEffect(configuration) { upFor = null }
+    LaunchedEffect(isUp, field?.id) {
+        if (isUp) upFor = field?.id else if (field != null && field.id == upFor && window.isWindowFocused) onPutAway()
+    }
 }
 
 /** The phone's keyboard for this field: its letters, and what stands on its Enter key. */

@@ -111,10 +111,18 @@ class TvConnection(
     private val openField = MutableStateFlow<TvField?>(null)
 
     /**
-     * The text field that is open on the TV, while [typing] is on. It changes when the TV itself changes the text, and
-     * not when [write] does.
+     * The text field that is open on the TV, when that is the one on screen. It changes when the TV itself changes the
+     * text, and not when [write] does.
      */
     val field: StateFlow<TvField?> = openField.asStateFlow()
+
+    private val keyboardUp = MutableStateFlow(false)
+
+    /**
+     * Whether the phone's keyboard belongs on the screen. It comes and goes with the one of the TV, because the TV is
+     * already in a field when somebody only passes it. [showKeyboard] changes it too.
+     */
+    val wantsKeyboard: StateFlow<Boolean> = keyboardUp.asStateFlow()
 
     private val ownModel = MutableStateFlow<String?>(null)
 
@@ -140,8 +148,6 @@ class TvConnection(
     /** The newest time the TV was made to listen. Each has its own number, counting down from -1. */
     private var session = 0
 
-    private var isTyping = false
-
     /** The text on the TV as far as this phone knows. */
     private var onTv = ""
 
@@ -161,6 +167,7 @@ class TvConnection(
 
     private val hidden = Timer {
         disconnect()
+        fieldClosed()
         enter(Phase.Idle)
     }
     private val retry = Timer { connect() }
@@ -196,10 +203,17 @@ class TvConnection(
         enter(Phase.Idle)
     }
 
-    /** The TV on screen is retried more eagerly than the others, because constant retries can wake a sleeping TV. */
+    /**
+     * The TV on screen is retried more eagerly than the others, because constant retries can wake a sleeping TV. It is
+     * also the only one that tells about its text fields, because some TVs keep their own keyboard away meanwhile.
+     */
     fun select(on: Boolean) = post {
+        checkSilence()
         selected = on
+        link?.setTyping(on)
+        if (phase == Phase.Ready) alive()
         if (on) return@post hurry()
+        fieldClosed()
         // The finger's release will go to the other TV, so this one is told now.
         if (phase == Phase.Ready) release()
         letGo()
@@ -331,13 +345,12 @@ class TvConnection(
         log("voice $session: ended by the ${if (byTv) "TV" else "phone"}")
     }
 
-    /** While it is on, the TV tells about its text fields. Some TVs keep their own keyboard away meanwhile. */
-    fun typing(on: Boolean) = post {
-        checkSilence()
-        isTyping = on
-        if (!on) openField.value = null
-        link?.setTyping(on)
-        if (phase == Phase.Ready) alive()
+    /** Only while a field is open. */
+    fun showKeyboard(on: Boolean) = post { keyboardUp.value = on && openField.value != null }
+
+    private fun fieldClosed() {
+        openField.value = null
+        keyboardUp.value = false
     }
 
     /** Makes [text] the text of [field], also after a break when the TV is still in the same field. */
@@ -389,7 +402,7 @@ class TvConnection(
         } else {
             onTv = field?.text.orEmpty()
             typed = onTv
-            openField.value = field
+            if (field != null) openField.value = field else fieldClosed()
         }
         sendHeld()
     }
@@ -523,11 +536,13 @@ class TvConnection(
                 }
 
                 override fun fieldOpened(field: TvField?) = post {
-                    if (isCurrent() && isTyping) this@TvConnection.fieldOpened(field)
+                    if (isCurrent() && selected) this@TvConnection.fieldOpened(field)
                 }
 
+                override fun keyboardMoved(isUp: Boolean) = post { if (isCurrent()) showKeyboard(isUp) }
+
                 override fun textChanged(counter: Int, text: String, byPhone: Boolean) = post {
-                    if (isCurrent() && isTyping) this@TvConnection.textChanged(counter, text, byPhone)
+                    if (isCurrent() && selected) this@TvConnection.textChanged(counter, text, byPhone)
                 }
 
                 override fun closed() = post { if (isCurrent()) lost() }
@@ -542,7 +557,7 @@ class TvConnection(
             send(F12_KEY, Press.Tap)
         }
         counter = null
-        if (isTyping) fresh.setTyping(true)
+        if (selected) fresh.setTyping(true)
         alive()
         sendHeld()
     }

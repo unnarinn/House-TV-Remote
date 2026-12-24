@@ -16,8 +16,11 @@
         android:allowBackup="false"
         android:label="@string/app_name"
         android:theme="@style/App">
+        <!-- Compose follows these itself. The keyboard goes away for a moment as they change, and a screen that was built
+             anew could not tell that from somebody putting it away. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="portrait"

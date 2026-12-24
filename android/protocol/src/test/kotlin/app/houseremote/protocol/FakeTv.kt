@@ -83,6 +83,7 @@ class FakeTv(private val pingMs: Long) : AutoCloseable {
 
     /** Told to a phone that turns typing on. */
     @Volatile var field = FieldReport()
+    @Volatile var keyboardUp = false
     @Volatile var takesText = false
 
     /** What was said to it, and the messages before and after. */
@@ -193,7 +194,10 @@ class FakeTv(private val pingMs: Long) : AutoCloseable {
                         active = message.set_active.features
                         listens = active and 24 == 24
                         val takesText = active and 4 != 0
-                        if (takesText && !this.takesText) send(FromTv(text_field = field))
+                        if (takesText && !this.takesText) {
+                            send(FromTv(text_field = field))
+                            if (keyboardUp) send(FromTv(keyboard = KeyboardReport(true)))
+                        }
                         this.takesText = takesText
                         if (isFirst) {
                             reportsVolume = active and 64 != 0

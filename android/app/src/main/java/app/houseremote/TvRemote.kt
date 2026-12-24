@@ -94,16 +94,15 @@ private val bars
 
 /**
  * The remote of [tv], as big as the screen. [open] is what lies over it. [card] is how much of a card it is, from 0 to
- * 1: a card has only the name above the D-pad, big enough to be read when the card is made smaller. The keyboard key is
- * lit while [isTyping], and while the TV [hasField], the D-pad makes room for the phone's keyboard. [onHead] is told
- * how high the top row is, and [underHead] is what appears right under it.
+ * 1: a card has only the name above the D-pad, big enough to be read when the card is made smaller. While the TV
+ * [hasField], the D-pad makes room for the phone's keyboard. [onHead] is told how high the top row is, and [underHead]
+ * is what appears right under it.
  */
 @Composable
 fun TvRemote(
     tv: Tv?,
     card: () -> Float,
     open: Panel? = null,
-    isTyping: Boolean = false,
     hasField: Boolean = false,
     actions: RemoteActions = RemoteActions(),
     onHead: (Int) -> Unit = {},
@@ -154,7 +153,6 @@ fun TvRemote(
                     circle,
                     breath,
                     voice = tvColor.takeIf { listening },
-                    keyboard = tvColor.takeIf { isTyping },
                     hasField,
                     actions,
                 )
@@ -314,8 +312,8 @@ private fun Selector(
 /**
  * The D-pad and the keys. On a low screen the keys shrink first, then the D-pad. [circle] is the colour of the circle
  * that goes round Select while reconnecting. [breath] is what each part does when the TV is turned on or off. [voice]
- * and [keyboard] are the colours of those keys while they are on. While the TV [hasField], the phone's keyboard and the
- * [TypingBar] lie over the keys, and the D-pad goes up to the middle of the room that they leave.
+ * is the colour of that key while the TV listens. While the TV [hasField], the phone's keyboard and the [TypingBar] lie
+ * over the keys, and the D-pad goes up to the middle of the room that they leave.
  */
 @Composable
 private fun Remote(
@@ -323,7 +321,6 @@ private fun Remote(
     circle: Color?,
     breath: Modifier,
     voice: TvColor?,
-    keyboard: TvColor?,
     hasField: Boolean,
     actions: RemoteActions,
 ) =
@@ -352,7 +349,7 @@ private fun Remote(
                 }
             }
             Box(Modifier.graphicsLayer { alpha = 1 - typing.value }) {
-                Keys(keys, greys, breath, voice, keyboard, actions)
+                Keys(keys, greys, breath, voice, actions)
                 // Out of sight, the keys get no touches.
                 if (hasField) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures {} })
             }
@@ -365,7 +362,6 @@ private fun Keys(
     greys: Greys,
     breath: Modifier,
     voice: TvColor?,
-    keyboard: TvColor?,
     actions: RemoteActions,
 ) {
     @Composable
@@ -394,9 +390,7 @@ private fun Keys(
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sizes.keyGap)) {
             val low = place(1f, Sizes.lowKey)
-            LitKey(R.drawable.keyboard, Sizes.lowIcon, stringResource(R.string.keyboard), low, greys, keyboard) {
-                actions.onKeyboard()
-            }
+            IconKey(R.drawable.keyboard, Sizes.lowIcon, stringResource(R.string.keyboard), low) { actions.onKeyboard() }
             IconKey(R.drawable.apps, Sizes.lowIcon, stringResource(R.string.apps), low) { actions.onApps() }
         }
     }
@@ -411,7 +405,7 @@ private fun LitKey(
     modifier: Modifier,
     greys: Greys,
     on: TvColor?,
-    hold: Hold = Hold.No,
+    hold: Hold,
     onTap: () -> Unit,
 ) {
     val lit by animateFloatAsState(if (on != null) 1f else 0f, tween(300), label = "lit")

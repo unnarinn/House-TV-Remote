@@ -57,8 +57,11 @@ interface LinkListener {
     /** The TV stopped listening to [session], or to the newest one when it is null. */
     fun voiceEnded(session: Int?)
 
-    /** Another text field is open on the TV, or none. Said only while typing is on. */
+    /** The TV is in another text field, or in none. Said only while typing is on. */
     fun fieldOpened(field: TvField?)
+
+    /** The TV's own keyboard came up or went away. When it is up as typing is turned on, that is said too. */
+    fun keyboardMoved(isUp: Boolean)
 
     /** What is in the open field now. [byPhone] when this phone wrote it. */
     fun textChanged(counter: Int, text: String, byPhone: Boolean)
@@ -145,6 +148,7 @@ private constructor(
                     message.voice_end?.let { listener.voiceEnded(it.session_id) }
                     if (message.error?.code == VOICE_REFUSED) listener.voiceEnded(null)
                     message.text_field?.let { listener.fieldOpened(it.read()) }
+                    message.keyboard?.let { listener.keyboardMoved(it.is_up) }
                     message.text?.let {
                         listener.textChanged(it.text?.counter ?: 0, it.text?.text.orEmpty(), it.by_phone)
                     }

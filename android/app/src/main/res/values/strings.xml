@@ -17,6 +17,7 @@
     <string name="mute">Mute</string>
     <string name="voice">Voice</string>
     <string name="keyboard">Keyboard</string>
+    <string name="no_text_field">No text field open on the TV</string>
     <string name="apps">Apps</string>
     <!-- Read aloud, such as "Volume 4 of 15". -->
     <string name="volume">Volume %1$d of %2$d</string>

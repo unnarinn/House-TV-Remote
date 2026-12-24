@@ -21,6 +21,7 @@ message FromTv {
   TvError error = 3;
   PingRequest ping = 8;
   FieldReport text_field = 20;
+  KeyboardReport keyboard = 21;
   TextReport text = 22;
   VoiceEnd voice_end = 31;  // the TV has heard enough
   Power power = 40;
@@ -76,6 +77,11 @@ message Editor {
   int32 input_type = 2;  // 0 when no field is open
   int32 ime_options = 3;
   string hint = 10;
+}
+
+// The TV's own keyboard, which opens as somebody presses Select on a text field.
+message KeyboardReport {
+  bool is_up = 1;
 }
 
 message TextState {
