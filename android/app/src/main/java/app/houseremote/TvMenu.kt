@@ -182,7 +182,7 @@ private fun NoneYet(remotes: Remotes) {
 
 /** A part of the menu. [light] is the colour of the light that goes round it. */
 @Composable
-private fun Block(top: Dp, bottom: Dp, light: Color? = null, rows: @Composable ColumnScope.() -> Unit) {
+fun Block(top: Dp, bottom: Dp, light: Color? = null, rows: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(top, top, bottom, bottom)
     Box(Modifier.fillMaxWidth().background(LocalLook.current.menu, shape)) {
         Column(Modifier.padding(Sizes.menuSpace), content = rows)
@@ -190,8 +190,9 @@ private fun Block(top: Dp, bottom: Dp, light: Color? = null, rows: @Composable C
     }
 }
 
+/** [tick] is the colour of the tick of the chosen one. */
 @Composable
-private fun TvRow(
+fun TvRow(
     name: String,
     under: String?,
     label: String,

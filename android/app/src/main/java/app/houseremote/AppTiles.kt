@@ -15,6 +15,8 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import app.houseremote.protocol.TvApp
 
 private const val IN_A_ROW = 3
@@ -36,10 +38,12 @@ val WellKnownApps =
         TvApp("com.stremio.one", "Stremio"),
     )
 
-/** The apps of a TV. Touching one opens it there. */
+/** The apps of a TV. Touching one opens it there, or puts it in the spot that is being filled. */
 @Composable
 fun ColumnScope.AppTiles(panel: Panel.Apps, remotes: Remotes) {
     val look = LocalLook.current
+    val color = look.of(panel.tv.saved)
+    val chosen = panel.place?.key?.takeIf { it.tv == panel.tv.saved.key }?.app
     if (panel.failed) {
         Words(stringResource(R.string.not_answering), Type.sheetText, look.quiet)
         Spacer(Modifier.height(Sizes.underGrip))
@@ -53,16 +57,17 @@ fun ColumnScope.AppTiles(panel: Panel.Apps, remotes: Remotes) {
         for (row in panel.apps.chunked(IN_A_ROW)) Row(horizontalArrangement = Arrangement.spacedBy(Sizes.sheetGap)) {
             // With the key, a tile does not turn into another app under a finger when the list changes.
             for (app in row) key(app.id) {
+                val isChosen = app.id == chosen?.id
                 Key(
                     app.name,
-                    Modifier.weight(1f).height(Sizes.tile),
-                    look.raised,
+                    Modifier.weight(1f).height(Sizes.tile).semantics { selected = isChosen },
+                    if (isChosen) color.fill else look.raised,
                     corner = Sizes.tileCorner,
                     pressedCorner = Sizes.pressedTile,
-                    onKey = { remotes.start(app) },
+                    onKey = { remotes.pick(app) },
                 ) {
                     val beside = Modifier.padding(horizontal = Sizes.besideAppName)
-                    Words(app.name, Type.appName, look.ink, beside, lines = 2)
+                    Words(app.name, Type.appName, if (isChosen) color.onFill else look.ink, beside, lines = 2)
                 }
             }
             repeat(IN_A_ROW - row.size) { Spacer(Modifier.weight(1f)) }

@@ -83,10 +83,11 @@ class TvConnectionTest {
     /** Every attempt waits here until the test answers it. */
     private val attempts = mutableListOf<CompletableDeferred<Link>>()
     private val startedAt = mutableListOf<Long>()
+    private val apps = mutableListOf<String>()
 
     private fun TestScope.start(): TvConnection {
         val tv =
-            TvConnection(backgroundScope, { currentTime }) {
+            TvConnection(backgroundScope, { currentTime }, onApp = { apps += it }) {
                 startedAt += currentTime
                 CompletableDeferred<Link>().also { attempts += it }.await()
             }
@@ -293,6 +294,7 @@ class TvConnectionTest {
                 { power() },
                 { voice() },
                 { openApp("app") },
+                { reach() },
                 { addressFound() },
                 {
                     hide()
@@ -767,15 +769,19 @@ class TvConnectionTest {
     }
 
     @Test
-    fun `only the TV on screen tells about its fields`() = runTest {
+    fun `only the TV on screen tells about its fields and its apps`() = runTest {
         val tv = start()
         val link = ready()
         val field = openField(tv, link)!!
+        link.tv.appShown("before")
+        runCurrent()
         tv.select(false)
         tv.write(field, "d")
+        link.tv.appShown("after")
         runCurrent()
         assertEquals(null, tv.field.value)
         assertEquals(null, openField(tv, link))
+        assertEquals(listOf("before"), apps)
         assertEquals(listOf("on", "off"), link.typed)
     }
 

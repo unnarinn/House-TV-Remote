@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -96,7 +98,8 @@ private val bars
  * The remote of [tv], as big as the screen. [open] is what lies over it. [card] is how much of a card it is, from 0 to
  * 1: a card has only the name above the D-pad, big enough to be read when the card is made smaller. While the TV
  * [hasField], the D-pad makes room for the phone's keyboard. [loudness] is that of the voice while the TV listens.
- * [onHead] is told how high the top row is, and [underHead] is what appears right under it.
+ * [onHead] is told how high the top row is, and [underHead] is what appears right under it. On a card nothing but the
+ * [spots] can be touched.
  */
 @Composable
 fun TvRemote(
@@ -106,6 +109,7 @@ fun TvRemote(
     hasField: Boolean = false,
     loudness: () -> Float = { 0f },
     actions: RemoteActions = RemoteActions(),
+    spots: SpotLook = SpotLook(),
     onHead: (Int) -> Unit = {},
     underHead: @Composable (Status?) -> Unit = {},
 ) {
@@ -123,41 +127,52 @@ fun TvRemote(
         animateFloatAsState(if (open == null || menuOpen) 1f else look.faded, tween(250), label = "selector")
 
     // What lies under something else cannot be touched, so a screen reader leaves it out.
-    fun Modifier.outOfReach(isCovered: Boolean) = if (isCovered) clearAndSetSemantics {} else this
+    fun Modifier.outOfReach(isCovered: Boolean) = if (isCovered || spots.isCard) clearAndSetSemantics {} else this
 
-    Box(Modifier.fillMaxSize().background(look.screen), Alignment.TopCenter) {
-        Column(Modifier.insideTheBars().padding(horizontal = Sizes.side, vertical = Sizes.edge)) {
-            Box(Modifier.fillMaxWidth().onSizeChanged { onHead(it.height) }) {
-                val beside = Modifier.outOfReach(open != null).graphicsLayer { alpha = remoteLeft * leftOnCard(card()) }
-                RoundKey(R.drawable.mute, stringResource(R.string.mute), greys, beside.align(Alignment.CenterStart)) {
-                    actions.onKey(Code.MUTE, it)
+    CompositionLocalProvider(LocalTouch provides !spots.isCard) {
+        Box(Modifier.fillMaxSize().background(look.screen), Alignment.TopCenter) {
+            Column(Modifier.insideTheBars().padding(horizontal = Sizes.side, vertical = Sizes.edge)) {
+                Box(Modifier.fillMaxWidth().onSizeChanged { onHead(it.height) }) {
+                    val beside =
+                        Modifier.outOfReach(open != null).graphicsLayer { alpha = remoteLeft * leftOnCard(card()) }
+                    RoundKey(
+                        R.drawable.mute,
+                        stringResource(R.string.mute),
+                        greys,
+                        beside.align(Alignment.CenterStart),
+                    ) {
+                        actions.onKey(Code.MUTE, it)
+                    }
+                    Selector(
+                        name = tv?.name ?: stringResource(R.string.add_tv),
+                        word = status?.word(),
+                        open = menuOpen,
+                        color = tvColor,
+                        filled = status == Status.Connected || tv == null,
+                        hold = if (tv != null) Hold.Open else Hold.No,
+                        card = card,
+                        Modifier.outOfReach(open != null && !menuOpen).selectorPlace(card).graphicsLayer {
+                            alpha = selectorLeft
+                        },
+                        actions,
+                    )
+                    PowerKey(greys, beside.align(Alignment.CenterEnd), actions.onPower)
                 }
-                Selector(
-                    name = tv?.name ?: stringResource(R.string.add_tv),
-                    word = status?.word(),
-                    open = menuOpen,
-                    color = tvColor,
-                    filled = status == Status.Connected || tv == null,
-                    hold = if (tv != null) Hold.Open else Hold.No,
-                    card = card,
-                    Modifier.outOfReach(open != null && !menuOpen).selectorPlace(card).graphicsLayer {
-                        alpha = selectorLeft
-                    },
-                    actions,
-                )
-                PowerKey(greys, beside.align(Alignment.CenterEnd), actions.onPower)
-            }
-            Box(Modifier.weight(1f).outOfReach(open != null).graphicsLayer { alpha = remoteLeft }) {
-                val circle = tvColor.plain.takeIf { status == Status.Reconnecting }
-                Remote(
-                    greys,
-                    circle,
-                    breath,
-                    voice = if (listening) Voice(tvColor, lit, loudness) else null,
-                    hasField,
-                    actions,
-                )
-                underHead(status)
+                Box(Modifier.weight(1f).graphicsLayer { alpha = remoteLeft }) {
+                    val circle = tvColor.plain.takeIf { status == Status.Reconnecting }
+                    Remote(
+                        greys,
+                        circle,
+                        breath,
+                        voice = if (listening) Voice(tvColor, lit, loudness) else null,
+                        hasField,
+                        actions,
+                        Modifier.outOfReach(open != null),
+                    ) { places, middle ->
+                        if (tv != null) Spots(tv, places, middle, greys, spots, card, breath)
+                    }
+                    underHead(status)
+                }
             }
         }
     }
@@ -314,7 +329,8 @@ private fun Selector(
  * The D-pad and the keys. On a low screen the keys shrink first, then the D-pad. [circle] is the colour of the circle
  * that goes round Select while reconnecting. [breath] is what each part does when the TV is turned on or off. [voice]
  * is null while the TV does not listen. While the TV [hasField], the phone's keyboard and the [TypingBar] lie over the
- * keys, and the D-pad goes up to the middle of the room that they leave.
+ * keys, and the D-pad goes up to the middle of the room that they leave. [spots] are told their places and how far down
+ * the middle of the D-pad is. [reach] is for everything else.
  */
 @Composable
 private fun Remote(
@@ -324,6 +340,8 @@ private fun Remote(
     voice: Voice?,
     hasField: Boolean,
     actions: RemoteActions,
+    reach: Modifier,
+    spots: @Composable BoxScope.(SpotPlaces, Dp) -> Unit,
 ) =
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val whole = maxHeight
@@ -345,11 +363,18 @@ private fun Remote(
                     scaleY = scaleX
                     translationY = min(room / 2 - above - size / 2, 0.dp).toPx() * typing.value
                 }
-                Box(Modifier.align(Alignment.TopCenter).padding(top = above).then(makesRoom)) {
+                Box(reach.align(Alignment.TopCenter).padding(top = above).then(makesRoom)) {
                     Dial(size, greys, circle, voice, breath, actions.onKey)
                 }
+                val middle = above + size / 2
+                // The name on a card comes down further than on the remote, and Back and Voice are lower than Home.
+                val roomAbove = middle - (CardParts.name - Sizes.top) * (1 - CardParts.NAME_UP)
+                val roomBelow = maxHeight - middle + (Sizes.home - Sizes.back) / 2 * keys
+                Box(Modifier.matchParentSize().graphicsLayer { alpha = 1 - typing.value }) {
+                    spots(spotPlaces(size, roomAbove, roomBelow), middle)
+                }
             }
-            Box(Modifier.graphicsLayer { alpha = 1 - typing.value }) {
+            Box(reach.graphicsLayer { alpha = 1 - typing.value }) {
                 Keys(keys, greys, breath, voice, actions)
                 // Out of sight, the keys get no touches.
                 if (hasField) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures {} })

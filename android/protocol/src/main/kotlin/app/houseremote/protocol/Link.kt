@@ -3,6 +3,7 @@ package app.houseremote.protocol
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.security.cert.X509Certificate
 import java.util.concurrent.LinkedBlockingQueue
 import javax.net.ssl.SSLSocket
 import kotlin.concurrent.thread
@@ -60,6 +61,9 @@ interface LinkListener {
     /** The TV is in another text field, or in none. Said only while typing is on. */
     fun fieldOpened(field: TvField?)
 
+    /** The app with this package name is on the TV's screen. Said only while typing is on. */
+    fun appShown(app: String)
+
     /** The TV's own keyboard came up or went away. When it is up as typing is turned on, that is said too. */
     fun keyboardMoved(isUp: Boolean)
 
@@ -85,6 +89,7 @@ interface Link {
     /** Starts reporting. Until then nothing that arrives is lost. */
     fun listen(listener: LinkListener)
 
+    /** A key that the TV is known to ignore goes as the link that does the same. */
     fun send(keyCode: Int, press: Press)
 
     /** The TV starts to listen. [session] is below zero and new each time. */
@@ -118,6 +123,7 @@ private constructor(
     override val model: String,
     override val screenOn: Boolean,
     override val volume: Volume?,
+    private val inputLinks: Map<Int, String>,
 ) : Link {
 
     override val canListen = features and LISTENING == LISTENING
@@ -147,7 +153,10 @@ private constructor(
                     listener.heard(message.power?.screen_on, message.volume?.read())
                     message.voice_end?.let { listener.voiceEnded(it.session_id) }
                     if (message.error?.code == VOICE_REFUSED) listener.voiceEnded(null)
-                    message.text_field?.let { listener.fieldOpened(it.read()) }
+                    message.text_field?.let { report ->
+                        report.editor?.app?.ifEmpty { null }?.let(listener::appShown)
+                        listener.fieldOpened(report.read())
+                    }
                     message.keyboard?.let { listener.keyboardMoved(it.is_up) }
                     message.text?.let {
                         listener.textChanged(it.text?.counter ?: 0, it.text?.text.orEmpty(), it.by_phone)
@@ -161,7 +170,9 @@ private constructor(
     }
 
     override fun send(keyCode: Int, press: Press) {
-        outgoing += ToTv(key = KeyInject(keyCode, press.wire))
+        val link = inputLinks[keyCode]
+        if (link == null) outgoing += ToTv(key = KeyInject(keyCode, press.wire))
+        else if (press != Press.Up) outgoing += ToTv(open_link = OpenLink(link))
     }
 
     override fun startVoice(session: Int) {
@@ -259,7 +270,8 @@ private constructor(
                 }
                 Thread.sleep(SETTLE_MS)
                 tls.soTimeout = 0
-                TlsLink(tls, features, model, screenOn, volume)
+                val certificate = tls.session.peerCertificates[0] as X509Certificate
+                TlsLink(tls, features, model, screenOn, volume, certificate.inputLinks())
             } catch (e: Exception) {
                 socket.close()
                 throw when {

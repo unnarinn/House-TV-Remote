@@ -13,7 +13,7 @@ import org.json.JSONObject
 
 /**
  * [key] is the hash of the TV's public key, [host] only where it was last seen, [color] its place in [TvHues]. [name]
- * is what the TV calls itself, and [called] what its owner calls it instead.
+ * is what the TV calls itself, and [called] what its owner calls it instead. [spots] is what its remote has in them.
  */
 data class SavedTv(
     val key: String,
@@ -22,6 +22,7 @@ data class SavedTv(
     val id: String?,
     val color: Int,
     val called: String? = null,
+    val spots: List<Spot> = List(SPOTS) { Spot() },
 ) {
     fun looksLike(tv: FoundTv) = tv.isSame(name, id)
 }
@@ -29,7 +30,7 @@ data class SavedTv(
 /** A Shield's [apps] as they were last, and the [pass] to ask for them again. */
 class SavedApps(val pass: ShieldPass, val apps: List<TvApp>)
 
-class SavedTvs(val tvs: List<SavedTv>, val current: String?)
+data class SavedTvs(val tvs: List<SavedTv>, val current: String?)
 
 /** What has to survive a restart. The folder is left out of backups, so a new phone pairs for itself. */
 class Saved(context: Context) {
@@ -49,41 +50,9 @@ class Saved(context: Context) {
             }
     }
 
-    fun load(): SavedTvs {
-        val json = JSONObject(tvs.read()?.decodeToString() ?: return SavedTvs(emptyList(), null))
-        val list = json.getJSONArray("tvs")
-        return SavedTvs(
-            List(list.length()) {
-                val tv = list.getJSONObject(it)
-                SavedTv(
-                    tv.getString("key"),
-                    tv.getString("name"),
-                    tv.getString("host"),
-                    tv.optString("id").ifEmpty { null },
-                    tv.optInt("color", it % TvHues.size),
-                    tv.optString("called").ifEmpty { null },
-                )
-            },
-            json.optString("current"),
-        )
-    }
+    fun load() = tvs.read()?.decodeToString()?.let(::savedTvs) ?: SavedTvs(emptyList(), null)
 
-    @Synchronized
-    fun save(saved: SavedTvs) {
-        val list = JSONArray()
-        for (tv in saved.tvs) {
-            list.put(
-                JSONObject()
-                    .put("key", tv.key)
-                    .put("name", tv.name)
-                    .put("host", tv.host)
-                    .put("id", tv.id)
-                    .put("color", tv.color)
-                    .put("called", tv.called),
-            )
-        }
-        tvs.write(JSONObject().put("tvs", list).put("current", saved.current).toString().encodeToByteArray())
-    }
+    @Synchronized fun save(saved: SavedTvs) = tvs.write(saved.toJson().encodeToByteArray())
 
     fun apps(tv: SavedTv): SavedApps? {
         val json = JSONObject(fileOfApps(tv).read()?.decodeToString() ?: return null)
@@ -91,14 +60,14 @@ class Saved(context: Context) {
         val identity = Identity.load(json.getBytes("key"), json.getBytes("certificate"))
         return SavedApps(
             ShieldPass(identity, json.getString("shield")),
-            List(list.length()) { list.getJSONObject(it).run { TvApp(getString("id"), getString("name")) } },
+            list.objects().map { it.toApp() },
         )
     }
 
     @Synchronized
     fun save(tv: SavedTv, saved: SavedApps) {
         val list = JSONArray()
-        for (app in saved.apps) list.put(JSONObject().put("id", app.id).put("name", app.name))
+        for (app in saved.apps) list.put(app.toJson())
         val json =
             JSONObject()
                 .put("key", Base64.getEncoder().encodeToString(saved.pass.identity.keyBytes))
@@ -133,3 +102,56 @@ class Saved(context: Context) {
         }
     }
 }
+
+/** Reads what [toJson] of any version of this app has written. What was added later is missing in an old one. */
+fun savedTvs(text: String): SavedTvs {
+    val json = JSONObject(text)
+    return SavedTvs(
+        json.getJSONArray("tvs").objects().mapIndexed { i, tv ->
+            SavedTv(
+                tv.getString("key"),
+                tv.getString("name"),
+                tv.getString("host"),
+                tv.optString("id").ifEmpty { null },
+                tv.optInt("color", i % TvHues.size),
+                tv.optString("called").ifEmpty { null },
+                tv.optJSONArray("spots").let { spots -> List(SPOTS) { spots?.optJSONObject(it).toSpot() } },
+            )
+        },
+        json.optString("current").ifEmpty { null },
+    )
+}
+
+fun SavedTvs.toJson(): String {
+    val list = JSONArray()
+    for (tv in tvs) {
+        val spots = JSONArray()
+        for (spot in tv.spots) spots.put(spot.toJson())
+        list.put(
+            JSONObject()
+                .put("key", tv.key)
+                .put("name", tv.name)
+                .put("host", tv.host)
+                .put("id", tv.id)
+                .put("color", tv.color)
+                .put("called", tv.called)
+                .put("spots", spots),
+        )
+    }
+    return JSONObject().put("tvs", list).put("current", current).toString()
+}
+
+private fun JSONArray.objects() = List(length(), ::getJSONObject)
+
+private fun JSONObject?.toSpot() =
+    Spot(this?.optJSONObject("press")?.toOwnKey(), this?.optJSONObject("long")?.toOwnKey())
+
+private fun Spot.toJson() = JSONObject().put("press", press?.toJson()).put("long", long?.toJson())
+
+private fun JSONObject.toOwnKey() = OwnKey(getString("tv"), getInt("code"), optJSONObject("app")?.toApp())
+
+private fun OwnKey.toJson() = JSONObject().put("tv", tv).put("code", code).put("app", app?.toJson())
+
+private fun JSONObject.toApp() = TvApp(getString("id"), getString("name"))
+
+private fun TvApp.toJson() = JSONObject().put("id", id).put("name", name)

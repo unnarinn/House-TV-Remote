@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
@@ -74,7 +75,7 @@ fun cardPart(size: Float) = ((CardParts.HELD - size) / (CardParts.HELD - CardPar
 
 /**
  * Where a remote that fills the screen goes when it is only [size] of that: up to its place among the cards, [away]
- * cards from the middle. [up] is how much of the way it has made room for a sheet.
+ * cards from the middle. [up] is how much further up it stands for a sheet, as a part of the screen's height.
  */
 fun Modifier.cardPlace(size: () -> Float, up: () -> Float, away: () -> Float = { 0f }, strength: () -> Float) =
     fillMaxSize().graphicsLayer {
@@ -84,11 +85,20 @@ fun Modifier.cardPlace(size: () -> Float, up: () -> Float, away: () -> Float = {
         scaleY = size()
         translationX =
             away() * lerp(width + CardParts.farGap.toPx(), width * CardParts.SIZE + CardParts.gap.toPx(), out)
-        translationY = -this.size.height * (CardParts.UP * out + CardParts.UP_MORE * up())
+        translationY = -this.size.height * (CardParts.UP * out + up())
         shape = RoundedCornerShape(CardParts.corner * (out / ROUND_AFTER).coerceIn(0f, 1f))
         clip = out > 0f
         alpha = strength()
     }
+
+/**
+ * How much further up the cards stand over a [sheet] that covers so much of the screen's height, so that what ends at
+ * [bottom] on the remote in the middle stays in sight. All of them are parts of the screen's height.
+ */
+fun upOver(sheet: Float, bottom: Float): Float {
+    val onCard = .5f + (bottom - .5f) * CardParts.SIZE - CardParts.UP
+    return (onCard + CardParts.OVER_SHEET - (1 - sheet)).coerceAtLeast(CardParts.UP_MORE)
+}
 
 /** The line round a card. */
 fun Modifier.cardLine(color: () -> Color) = drawWithContent {
@@ -106,7 +116,8 @@ fun Modifier.cardLine(color: () -> Color) = drawWithContent {
 /**
  * All remotes side by side, with the way to their settings and the app's. The one in the middle is the one that gets
  * the keys. [size] and [up] are as in [cardPlace]. [card] is how much of the middle card can be seen over the remote
- * itself. [onAppSettings] is told where the button for the app's settings is.
+ * itself. [onAppSettings] is told where the button for the app's settings is, and [onSpot] how far down on its remote,
+ * from 0 to 1, each spot of the one in the middle ends.
  */
 @Composable
 fun Cards(
@@ -116,6 +127,7 @@ fun Cards(
     up: () -> Float,
     card: () -> Float,
     onAppSettings: (Rect) -> Unit,
+    onSpot: (Int, Float) -> Unit,
 ) {
     val tvs by remotes.tvs.collectAsState()
     val current by remotes.current.collectAsState()
@@ -157,7 +169,19 @@ fun Cards(
                 val isMiddle = tv === current
                 // On the way back the remote itself is there already.
                 if (!isMiddle || panel.isZoomedOut)
-                    Card(tv, i, isMiddle, panel, { middle }, size, up, { if (isMiddle) card() else 1f }) {
+                    Card(
+                        tv,
+                        i,
+                        isMiddle,
+                        panel,
+                        { middle },
+                        size,
+                        up,
+                        { if (isMiddle) card() else 1f },
+                        tvs,
+                        onSpot = { index, end -> if (isMiddle) onSpot(index, end) },
+                        onFill = remotes::openSpot,
+                    ) {
                         if (isMiddle) remotes.closePanel()
                         else {
                             remotes.choose(tv)
@@ -180,26 +204,44 @@ private fun Card(
     size: () -> Float,
     up: () -> Float,
     seen: () -> Float,
+    tvs: List<Tv>,
+    onSpot: (Int, Float) -> Unit,
+    onFill: (Int) -> Unit,
     onPick: () -> Unit,
 ) {
     val look = LocalLook.current
     // Slides to its new place when one before it is removed.
     val place by animateFloatAsState(index.toFloat(), tween(400, easing = Settle), label = "place")
-    val rest = if (panel is Panel.RemoteSettings) CardParts.STRENGTH_UNDER_SHEET else CardParts.STRENGTH
+    val rest = if (panel.isAboutCard) CardParts.STRENGTH_UNDER_SHEET else CardParts.STRENGTH
     val strength by animateFloatAsState(if (isMiddle) 1f else rest, tween(300), label = "strength")
     val edge = if (isMiddle) look.of(tv.saved).edge else look.cardLine
     val line by animateColorAsState(edge, tween(300), label = "edge")
     val status by tv.connection.status.collectAsState()
     val label = listOfNotNull(tv.name, status.word()).joinToString()
-    Box(Modifier.cardPlace(size, up, { place - middle() }, { strength * seen() })) {
-        Box(Modifier.clearAndSetSemantics {}) { TvRemote(tv, { cardPart(size()) }) }
-        // Lies over the keys, so that a touch only picks the card.
+    var remote by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val spots =
+        SpotLook(
+            tvs,
+            isCard = true,
+            canTouch = isMiddle && panel is Panel.Cards,
+            filled = panel.place?.index.takeIf { isMiddle },
+            onPlaced = { index, spot ->
+                remote?.let { onSpot(index, it.localBoundingBoxOf(spot).bottom / it.size.height) }
+            },
+            onSpot = { _, index, _ -> onFill(index) },
+        )
+    Box(
+        Modifier.cardPlace(size, up, { place - middle() }, { strength * seen() })
+            .cardLine { line }
+            .onPlaced { remote = it },
+    ) {
+        // Lies under the remote, whose keys let every touch through.
         Box(
             Modifier.matchParentSize()
-                .cardLine { line }
                 .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onPick)
                 .semantics { contentDescription = label },
         )
+        TvRemote(tv, { cardPart(size()) }, spots = spots)
     }
 }
 

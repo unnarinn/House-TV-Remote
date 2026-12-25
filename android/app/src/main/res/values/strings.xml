@@ -38,6 +38,10 @@
     <string name="enter_code">Enter the code on the TV</string>
     <string name="wrong_code">Wrong code</string>
     <string name="not_answering">Not answering</string>
+    <!-- Under the name of a TV that a key would have flipped to, with the two answers below it. -->
+    <string name="away">Can\'t be reached. Switch to it?</string>
+    <string name="cancel">Cancel</string>
+    <string name="switch_to_it">Switch</string>
     <string name="too_many_attempts">Too many attempts, wait a while</string>
     <!-- The app's own settings. Never "Settings" alone, because each remote has its own too. -->
     <string name="app_settings">App settings</string>
@@ -46,6 +50,15 @@
     <!-- Read aloud. %1$s is the TV's name. -->
     <string name="remote_settings">Settings of %1$s</string>
     <string name="name">Name</string>
+    <!-- What is in a spot, for each way of pressing it. -->
+    <string name="single_press">Single press</string>
+    <string name="long_press">Long press</string>
+    <string name="search">Search</string>
+    <string name="add_key">Add key</string>
+    <string name="default_behavior">Default behavior</string>
+    <string name="custom">Custom</string>
+    <!-- Stands before the name of the TV that a key is for. -->
+    <string name="controls">Controls</string>
     <string name="close">Close</string>
     <!-- Read aloud, in the order of TvHues. -->
     <string-array name="colours">

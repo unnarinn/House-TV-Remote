@@ -39,9 +39,9 @@ class Identity(val key: PrivateKey, val certificate: X509Certificate) {
 
     companion object {
         /** The name is random because a TV deletes any earlier certificate that has the same one. */
-        fun create(): Identity {
+        fun create(subject: String = "CN=houseremote/${UUID.randomUUID()}"): Identity {
             val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
-            val name = X500Name("CN=houseremote/${UUID.randomUUID()}")
+            val name = X500Name(subject)
             val now = System.currentTimeMillis()
             val builder =
                 JcaX509v3CertificateBuilder(

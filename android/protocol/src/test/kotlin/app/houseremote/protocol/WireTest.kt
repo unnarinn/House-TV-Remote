@@ -37,6 +37,8 @@ private open class Ears : LinkListener {
 
     override fun fieldOpened(field: TvField?) = Unit
 
+    override fun appShown(app: String) = Unit
+
     override fun keyboardMoved(isUp: Boolean) = Unit
 
     override fun textChanged(counter: Int, text: String, byPhone: Boolean) = Unit
@@ -47,7 +49,7 @@ private open class Ears : LinkListener {
 /** Framing, pairing and one connection, over real sockets and real encryption. */
 class WireTest {
 
-    private val tv = FakeTv(pingMs = 200)
+    private var tv = FakeTv(pingMs = 200)
 
     @After fun stop() = tv.close()
 
@@ -264,6 +266,43 @@ class WireTest {
         assertEquals(sent.map { TextEdit(1, 4, listOf(it)) }, tv.edits)
         link.setTyping(false)
         until { !tv.takesText }
+    }
+
+    /** On the TCL over the Shield's picture, 2026-12-24. */
+    @Test
+    fun `the app on the screen is named, also when it has no text field`() = runBlocking {
+        tv.field = FieldReport(Editor(app = "com.tcl.tv"))
+        val link = open(pairedPhone())
+        val apps = CopyOnWriteArrayList<String>()
+        link.listen(
+            object : Ears() {
+                override fun appShown(app: String) {
+                    apps += app
+                }
+            },
+        )
+        link.setTyping(true)
+        until { apps.isNotEmpty() }
+        assertEquals(listOf("com.tcl.tv"), apps)
+    }
+
+    /** The first is what the owner's TCL says. Others that call themselves the same have other addresses. */
+    @Test
+    fun `an HDMI input is opened by its address only on the TV that it was tried on`() = runBlocking {
+        for ((hardware, isKnown) in listOf("G08_4K_GB/G08/Smart TV Pro" to true, "G10/G10/Smart TV Pro" to false)) {
+            tv.close()
+            tv = FakeTv(pingMs = 200, Identity.create("2.5.4.46=$hardware,CN=atvremote/1"))
+            val link = open(pairedPhone())
+            link.listen(Ears())
+            for (press in listOf(Press.Tap, Press.Down, Press.Up)) link.send(244, press)
+            link.send(19, Press.Tap)
+            until { (19 to 3) in tv.keys }
+            val address =
+                "content://android.media.tv/passthrough/" +
+                    "com.tcl.tvinput%2F.passthroughinput.TvPassThroughService%2FHW1413744384"
+            assertEquals(if (isKnown) List(2) { OpenLink(address) } else emptyList(), tv.links)
+            assertEquals(if (isKnown) emptyList() else listOf(244 to 3, 244 to 1, 244 to 2), tv.keys - (19 to 3))
+        }
     }
 
     @Test

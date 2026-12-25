@@ -37,7 +37,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,6 +65,8 @@ import kotlinx.coroutines.delay
 
 /** Android's key codes, which the TV uses too. */
 object Code {
+    /** Not a key: an app. */
+    const val APP = 0
     const val HOME = 3
     const val BACK = 4
     const val UP = 19
@@ -70,7 +74,15 @@ object Code {
     const val LEFT = 21
     const val RIGHT = 22
     const val SELECT = 23
+    const val LOUDER = 24
+    const val QUIETER = 25
+    const val POWER = 26
+    const val MENU = 82
     const val MUTE = 164
+    const val GUIDE = 172
+    const val SETTINGS = 176
+    const val INPUT = 178
+    const val ALL_APPS = 284
 }
 
 private const val VOLUME_SHOWN_MS = 1_500L
@@ -84,6 +96,7 @@ private const val FASTEST_FINGER_MS = 500L
 @Composable
 fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
     val current by remotes.current.collectAsState()
+    val tvs by remotes.tvs.collectAsState()
     val panel by remotes.panel.collectAsState()
     val isZoomedOut = panel.isZoomedOut
     val connection = current?.connection
@@ -100,9 +113,16 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
         val look = LocalLook.current
         var held by remember { mutableStateOf(false) }
         val size by remoteSize(isZoomedOut, held)
+        var sheet by remember { mutableFloatStateOf(0f) }
+        val spotEnds = remember { mutableStateListOf(*Array(SPOTS) { 0f }) }
+        val filled = panel.place
         val up by
             animateFloatAsState(
-                if (panel is Panel.RemoteSettings) 1f else 0f,
+                when {
+                    filled != null -> upOver(sheet, spotEnds[filled.index])
+                    panel is Panel.RemoteSettings -> CardParts.UP_MORE
+                    else -> 0f
+                },
                 tween(400, easing = Settle),
                 label = "up",
             )
@@ -131,6 +151,7 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
                     hasField = field != null,
                     loudness = { remotes.loudness.value },
                     actions,
+                    SpotLook(tvs, canTouch = panel == null && field == null, onSpot = remotes::touchSpot),
                     { headHeight = it },
                 ) { status ->
                     current?.let { tv ->
@@ -151,9 +172,17 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
                 }
             }
             if (isZoomedOut || isAway)
-                Cards(remotes, panel, { size }, { up }, { card }, onAppSettings = { appSettingsButton = it })
+                Cards(
+                    remotes,
+                    panel,
+                    { size },
+                    { up },
+                    { card },
+                    onAppSettings = { appSettingsButton = it },
+                    onSpot = { index, end -> spotEnds[index] = end },
+                )
             TypingBar(field, look.of(current?.saved).plain, connection)
-            BottomSheet(panel, look.of(current?.saved).plain, remotes)
+            BottomSheet(panel, look.of(current?.saved).plain, remotes) { sheet = it }
             AppSettings(panel as? Panel.AppSettings, appSettingsButton, remotes)
         }
     }

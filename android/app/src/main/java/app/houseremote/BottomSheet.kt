@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -46,8 +46,11 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -55,10 +58,13 @@ import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** Comes from the bottom for a code, the apps or the settings of a remote. It stays when one follows another. */
+/**
+ * Comes from the bottom for a code, the apps, a TV that cannot be reached, the settings of a remote or one of its
+ * spots. It stays when one follows another. [onHeight] is told how much of the screen's height it covers.
+ */
 @Composable
-fun BottomSheet(open: Panel?, tint: Color, remotes: Remotes) {
-    val panel = open.takeIf { it is Panel.Code || it is Panel.Apps || it is Panel.RemoteSettings }
+fun BottomSheet(open: Panel?, tint: Color, remotes: Remotes, onHeight: (Float) -> Unit) {
+    val panel = open.takeIf { it is Panel.Code || it is Panel.Apps || it is Panel.Away || it.isAboutCard }
     var last by remember { mutableStateOf(panel) }
     if (panel != null) last = panel // what is on the sheet while it slides away
     AnimatedVisibility(
@@ -70,34 +76,50 @@ fun BottomSheet(open: Panel?, tint: Color, remotes: Remotes) {
             Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { remotes.closePanel() } },
             Alignment.BottomCenter,
         ) {
-            when (val shown = last) {
-                is Panel.Code ->
-                    Sheet(stringResource(R.string.enter_code), Dp.Infinity, remotes::closePanel) {
-                        CodeEntry(shown, tint, remotes)
-                    }
+            val screen = constraints.maxHeight.toFloat()
+            val highest = maxHeight * Sizes.HIGHEST_SHEET
+            val shown = last
+            val question = remember(shown?.javaClass, shown.place) { TvQuestion() }
+
+            @Composable
+            fun Sheet(spoken: String, highest: Dp = Dp.Infinity, content: @Composable ColumnScope.() -> Unit) =
+                Sheet(spoken, highest, remotes::closePanel, { onHeight(it / screen) }, question.asked != null, content)
+
+            CardsUnder(question)
+            when (shown) {
+                is Panel.Code -> Sheet(stringResource(R.string.enter_code)) { CodeEntry(shown, tint, remotes) }
                 is Panel.Apps ->
-                    Sheet(stringResource(R.string.apps), maxHeight * Sizes.HIGHEST_SHEET, remotes::closePanel) {
-                        AppTiles(shown, remotes)
+                    Sheet(stringResource(R.string.apps), highest) {
+                        if (shown.place == null) AppTiles(shown, remotes)
+                        else AppsForSpot(shown, shown.place, remotes, question)
                     }
+                is Panel.Away ->
+                    Sheet("${shown.tv.name}. ${stringResource(R.string.away)}") { SwitchAnyway(shown.tv, remotes) }
                 is Panel.RemoteSettings ->
-                    Sheet(
-                        stringResource(R.string.remote_settings, shown.tv.name),
-                        Dp.Infinity,
-                        remotes::closePanel,
-                    ) {
+                    Sheet(stringResource(R.string.remote_settings, shown.tv.name)) {
                         RemoteSettings(shown.tv, remotes)
                     }
+                is Panel.Keys -> Sheet(shown.place.title(), highest) { KeyList(shown, remotes) }
+                is Panel.InSpot -> Sheet(shown.place.title()) { InSpot(shown.place, remotes, question) }
                 else -> {}
             }
+            WhichTv(question, (shown as? Panel.Apps)?.tv, remotes)
             // While it moves, a second touch is still meant for what was there before.
             if (transition.isRunning) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures {} })
         }
     }
 }
 
-/** [spoken] is what a screen reader says when it opens. */
+/** [spoken] is what a screen reader says when it opens. What [isCovered] cannot be touched, so it leaves it out. */
 @Composable
-private fun Sheet(spoken: String, highest: Dp, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun Sheet(
+    spoken: String,
+    highest: Dp,
+    close: () -> Unit,
+    onHeight: (Int) -> Unit,
+    isCovered: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val look = LocalLook.current
     val enough = with(LocalDensity.current) { Sizes.pullToClose.toPx() }
     val scope = rememberCoroutineScope()
@@ -105,8 +127,9 @@ private fun Sheet(spoken: String, highest: Dp, close: () -> Unit, content: @Comp
     Column(
         Modifier.widthIn(max = Sizes.widest)
             .fillMaxWidth()
-            .heightIn(max = highest)
-            .semantics { paneTitle = spoken }
+            .atMost(highest)
+            .onSizeChanged { onHeight(it.height) }
+            .then(if (isCovered) Modifier.clearAndSetSemantics {} else Modifier.semantics { paneTitle = spoken })
             .graphicsLayer { translationY = pull.down.value }
             .background(look.sheet, RoundedCornerShape(topStart = Sizes.sheetCorner, topEnd = Sizes.sheetCorner))
             .pointerInput(Unit) { detectTapGestures {} } // a touch between the keys does not close the sheet
@@ -122,6 +145,21 @@ private fun Sheet(spoken: String, highest: Dp, close: () -> Unit, content: @Comp
         )
         Spacer(Modifier.height(Sizes.underGrip))
         content()
+    }
+}
+
+/** On a low screen the phone's keyboard would leave nothing of the sheet, which then goes higher up over it. */
+@Composable
+private fun Modifier.atMost(highest: Dp): Modifier {
+    val keyboard = WindowInsets.ime
+    val top = WindowInsets.safeDrawing
+    return layout { measurable, constraints ->
+        val covered = keyboard.getBottom(this)
+        val room = constraints.maxHeight - top.getTop(this)
+        val overKeyboard = if (covered > 0) minOf(covered + Sizes.overKeyboard.roundToPx(), room) else 0
+        val most = maxOf(highest.roundToPx(), overKeyboard).coerceAtMost(constraints.maxHeight)
+        val sheet = measurable.measure(constraints.copy(minHeight = 0, maxHeight = most))
+        layout(sheet.width, sheet.height) { sheet.place(0, 0) }
     }
 }
 

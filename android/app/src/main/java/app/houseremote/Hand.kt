@@ -1,0 +1,161 @@
+package app.houseremote
+
+import app.houseremote.protocol.Press
+import app.houseremote.protocol.TvApp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** What opens something to move around in, so that the arrows are wanted on the TV that gets one. */
+private val OPENING = setOf(Code.APP, Code.HOME, Code.MENU, Code.GUIDE, Code.SETTINGS, Code.INPUT, Code.ALL_APPS)
+
+/** What a touch of a spot has left to do. */
+sealed interface Rest {
+    /** The [app] is to be opened on [tv]. */
+    data class Open(val tv: Tv, val app: TvApp) : Rest
+
+    /** The remote would flip to [tv], which cannot be reached. Nothing was done, and [press] was not sent. */
+    data class Reach(val tv: Tv, val press: Press) : Rest
+}
+
+/**
+ * Which TV is in the user's hand, starting with [first]. A key for another TV that opens something there flips to that
+ * TV, and back when that TV shows again what it showed before. [onLast] is called when [last] has changed.
+ */
+class Hand(first: Tv?, private val onLast: () -> Unit) {
+
+    /** A flip that a key has made, and what [to] has shown since. */
+    private class Flip(val from: Tv, val to: Tv) {
+        /** The first app that it named. A TV does that before it does what the key asks for. */
+        var before: String? = null
+        var hasLeft = false
+        var isOver = false
+    }
+
+    private val chosen = MutableStateFlow(first)
+    private var flip: Flip? = null
+
+    /** Another TV than the one on screen, while one of its keys is held. */
+    private var held: Tv? = null
+    private var isCovered = false
+
+    /** The one on screen. It gets the keys. */
+    val tv: StateFlow<Tv?> = chosen.asStateFlow()
+
+    /** The one to begin with when the app is opened again. */
+    val last
+        @Synchronized get() = flip?.from ?: chosen.value
+
+    init {
+        first?.connection?.select(true)
+    }
+
+    /** By hand, so nothing flips back any more. */
+    @Synchronized
+    fun choose(tv: Tv?) = keepingLast {
+        letGo(tv)
+        flip = null
+        show(tv)
+    }
+
+    /** By a key that opens something on [tv]. */
+    @Synchronized
+    fun flipTo(tv: Tv) = keepingLast {
+        val from = chosen.value
+        if (from == null || from === tv) return@keepingLast
+        letGo(tv)
+        flip = Flip(from, tv)
+        show(tv)
+    }
+
+    /** A [touch] of [spot], whose keys may be for any of [tvs]. */
+    fun touch(spot: Spot, tvs: List<Tv>, touch: Press): Rest? {
+        val (key, press) = spot.does(touch) ?: return null
+        val tv = tvs.of(key) ?: return null
+        val flips = key.code in OPENING && tv !== chosen.value
+        if (flips && press != Press.Up && !tv.connection.status.value.isReached) return Rest.Reach(tv, press)
+        if (key.app == null) {
+            press(tv, key.code, press)
+            return null
+        }
+        opensMore()
+        flipTo(tv)
+        return Rest.Open(tv, key.app)
+    }
+
+    /**
+     * A key of [tv], which may be another one than the TV on screen. When that key flips and is held, the remote under
+     * the finger stays until it lifts.
+     */
+    @Synchronized
+    fun press(tv: Tv, code: Int, press: Press) = keepingLast {
+        val from = chosen.value
+        val isOther = from != null && from !== tv
+        val flips = isOther && code in OPENING
+        if (flips && press == Press.Tap) flipTo(tv)
+        if (isOther && press == Press.Down) {
+            letGo(tv)
+            held = tv
+            if (flips) {
+                flip = Flip(from, tv)
+                tv.connection.select(true)
+            }
+        }
+        if (code == Code.POWER && press == Press.Tap) tv.connection.power() else tv.connection.press(code, press)
+        if (press == Press.Up && held === tv) {
+            held = null
+            if (flip?.to === tv) show(tv)
+            flipBack()
+        }
+    }
+
+    /** [tv] names the [app] on its screen. */
+    @Synchronized
+    fun shows(tv: Tv, app: String) = keepingLast {
+        val flip = flip?.takeIf { it.to === tv } ?: return@keepingLast
+        if (flip.before == null) flip.before = app
+        if (app != flip.before) flip.hasLeft = true
+        flip.isOver = flip.hasLeft && app == flip.before
+        flipBack()
+    }
+
+    /** Something else is being opened on the TV on screen, so it is not yet over there. */
+    @Synchronized
+    fun opensMore() {
+        flip?.hasLeft = false
+        flip?.isOver = false
+    }
+
+    /** While something is open over the remote, it does not flip back. */
+    @Synchronized
+    fun cover(isCovered: Boolean) = keepingLast {
+        this.isCovered = isCovered
+        flipBack()
+    }
+
+    private fun flipBack() {
+        val over = flip?.takeIf { it.isOver && !isCovered && it.to === chosen.value } ?: return
+        flip = null
+        show(over.from)
+    }
+
+    /** What is held on a TV that is not on screen ends when another TV than that is taken in the hand. */
+    private fun letGo(next: Tv?) {
+        held?.takeIf { it !== next }?.connection?.select(false)
+        held = null
+    }
+
+    private fun show(tv: Tv?) {
+        val before = chosen.value
+        if (before === tv) return
+        chosen.value = tv
+        before?.connection?.select(false)
+        tv?.connection?.select(true)
+    }
+
+    private inline fun keepingLast(change: () -> Unit) {
+        val before = last
+        change()
+        if (last !== before) onLast()
+    }
+}

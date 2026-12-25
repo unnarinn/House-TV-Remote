@@ -77,6 +77,7 @@ message Editor {
   int32 input_type = 2;  // 0 when no field is open
   int32 ime_options = 3;
   string hint = 10;
+  string app = 12;  // the package name of the app on the screen, also when no field is open
 }
 
 // The TV's own keyboard, which opens as somebody presses Select on a text field.

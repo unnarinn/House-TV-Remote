@@ -50,9 +50,8 @@ fun Socket.closeAfterPhone() {
 }
 
 /** A TV that speaks both ports with real encryption. Only this computer can reach it. */
-class FakeTv(private val pingMs: Long) : AutoCloseable {
+class FakeTv(private val pingMs: Long, private val identity: Identity = Identity.create()) : AutoCloseable {
 
-    private val identity = Identity.create()
     private val pairingServer = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
     private val remoteServer = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
     private val paired = CopyOnWriteArraySet<String>()

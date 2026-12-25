@@ -87,6 +87,7 @@ class Look(
     val menuShadow: Shadow?,
     val currentRow: Color,
     val pressedRow: Color,
+    val emptySpot: Color,
     /** How much is left of the remote while something is open over it. */
     val faded: Float,
     plain: Shade,
@@ -147,6 +148,7 @@ private val Dark =
         menuShadow = null,
         currentRow = Color(0x17ffffff),
         pressedRow = Color(0x24ffffff),
+        emptySpot = Color(0xff74777f),
         faded = .4f,
         plain = Shade(.8f, .1f),
         fill = Shade(.31f, .065f),
@@ -190,6 +192,7 @@ private val Light =
         menuShadow = Shadow(radius = 44.dp, color = Color(0x2e141820), offset = DpOffset(0.dp, 16.dp)),
         currentRow = Color(0x12141820),
         pressedRow = Color(0x1a141820),
+        emptySpot = Color(0xff94979e),
         faded = .28f,
         plain = Shade(.58f, .14f),
         fill = Shade(.91f, .05f),
@@ -235,6 +238,19 @@ object Type {
     val setting = style(17, 600)
     val appSettings = style(15, 600)
     val licence = style(13, 500)
+    val heading = style(15, 600)
+    val search = style(17, 500)
+    val tileName = style(13, 600).copy(lineHeight = 15.sp, textAlign = TextAlign.Center)
+    val tileSign = style(16, 600).copy(textAlign = TextAlign.Center)
+    val ownKey = style(17, 600)
+    val controls = style(15, 500)
+
+    /** The sign in a spot, which is smaller when it is longer. */
+    fun spotSign(sign: String) = if (sign.length < 3) shortSign else if (sign.length < 5) sign16 else longSign
+
+    private val shortSign = style(21, 600)
+    private val sign16 = style(16, 600)
+    private val longSign = style(13, 600)
 
     private fun style(size: Int, weight: Int) =
         TextStyle(fontSize = size.sp, fontWeight = FontWeight(weight), fontFamily = Sans)
@@ -326,9 +342,13 @@ object Sizes {
     val codeKey = 52.dp
     val pressedCodeKey = 12.dp
     val eraseIcon = 24.dp
+    val answer = 56.dp
 
     /** How much of the screen the sheet with the apps covers at most. */
     const val HIGHEST_SHEET = .72f
+
+    /** From the top of a sheet with a search field to the end of the first row that was found. */
+    val overKeyboard = 256.dp
     val tile = 72.dp
     val tileCorner = 20.dp
     val pressedTile = 12.dp
@@ -350,6 +370,55 @@ object Sizes {
     val underTitle = 22.dp
     val licenceGap = 32.dp
 
+    /** The keys of your own round the D-pad. */
+    val spot = 56.dp
+    val spotIcon = 25.dp
+    val besideSpot = 10.dp
+    val aroundSpot = 4.dp
+    val spotRing = 2.6.dp
+    val spotDash = 5.6.dp
+    val betweenDashes = 4.8.dp
+
+    /** A new key grows from this part of its size. */
+    const val NEW_KEY = .4f
+
+    /** The list of keys. */
+    val besideHeading = 4.dp
+    val underHeading = 10.dp
+    val aboveHeading = 22.dp
+    val search = 52.dp
+    val searchSide = 18.dp
+    val searchGap = 12.dp
+    val searchIcon = 23.dp
+    val aboveKeys = 14.dp
+    val keyTile = 76.dp
+    val tileIcon = 25.dp
+    val underSign = 7.dp
+
+    /** The blocks that say what is in a spot. */
+    val betweenBlocks = 20.dp
+    val blockGap = 4.dp
+    val blockCorner = 28.dp
+    val innerCorner = 10.dp
+    val blockKey = 60.dp
+    val blockTv = 56.dp
+    val blockSide = 20.dp
+    val blockInnerGap = 16.dp
+    val blockIcon = 25.dp
+    val cross = 44.dp
+    val crossSide = 8.dp
+    val crossIcon = 22.dp
+    val besideCross = 60.dp
+    val besideBlockTv = 52.dp
+    val controlsGap = 6.dp
+    val customIcon = 20.dp
+    val beforeCustom = 12.dp
+    val afterCustom = 18.dp
+
+    /** The list of TVs over the sheet, and how much is left of everything else meanwhile. */
+    val highestList = 520.dp
+    const val UNDER_LIST = .4f
+
     /** How far down the sheet is pulled before it closes. */
     val pullToClose = 80.dp
 }
@@ -363,6 +432,9 @@ object CardParts {
     /** How far the cards stand above the middle, and how much further over a sheet. Parts of the screen's height. */
     const val UP = .055f
     const val UP_MORE = .084f
+
+    /** The least room between a spot that is being filled and the sheet, as a part of the screen's height too. */
+    const val OVER_SHEET = .016f
     val gap = 16.dp
 
     /** The gap while a remote still fills the screen, wide enough to keep the next one out of sight. */
@@ -403,6 +475,9 @@ object DialParts {
     const val LOADING_LINE = 3.5f
     const val ARROW = 58
     const val ARROW_TO_EDGE = 19
+
+    /** How far the middle of a spot is above or below that of the D-pad. */
+    const val TO_SPOT = 206
 }
 
 /** Quick at first, then coming to rest. */

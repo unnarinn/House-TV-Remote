@@ -1,0 +1,484 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Stands among the keys, and leads to the apps of a TV. -->
+    <string name="an_app">App</string>
+    <!-- The keys that a TV can be sent, in the groups of TvKeys.kt. -->
+    <string name="key_input">Input</string>
+    <string name="key_settings">Settings</string>
+    <string name="key_power">Power</string>
+    <string name="key_mute">Mute</string>
+    <string name="key_play_or_pause">Play or pause</string>
+    <string name="key_subtitles">Subtitles</string>
+    <string name="key_guide">Guide</string>
+    <string name="key_all_apps">All apps</string>
+    <string name="keys_inputs">Inputs</string>
+    <string name="key_hdmi_1" translatable="false">HDMI 1</string>
+    <string name="key_hdmi_2" translatable="false">HDMI 2</string>
+    <string name="key_hdmi_3" translatable="false">HDMI 3</string>
+    <string name="key_hdmi_4" translatable="false">HDMI 4</string>
+    <string name="key_tv">TV</string>
+    <string name="key_antenna_or_cable">Antenna or cable</string>
+    <string name="key_analog_tv">Analog TV</string>
+    <string name="key_digital_tv">Digital TV</string>
+    <string name="key_satellite">Satellite</string>
+    <string name="key_satellite_bs">Satellite BS</string>
+    <string name="key_satellite_cs">Satellite CS</string>
+    <string name="key_satellite_service">Satellite service</string>
+    <string name="key_network">Network</string>
+    <string name="key_radio">Radio</string>
+    <string name="key_composite_1">Composite 1</string>
+    <string name="key_composite_2">Composite 2</string>
+    <string name="key_component_1">Component 1</string>
+    <string name="key_component_2">Component 2</string>
+    <string name="key_vga" translatable="false">VGA</string>
+    <string name="key_box_input">Box input</string>
+    <string name="key_receiver_input">Receiver input</string>
+    <string name="keys_sound">Sound</string>
+    <string name="key_volume_up">Volume up</string>
+    <string name="key_volume_down">Volume down</string>
+    <string name="key_audio_track">Audio track</string>
+    <string name="key_audio_description">Audio description</string>
+    <string name="key_description_louder">Description louder</string>
+    <string name="key_description_quieter">Description quieter</string>
+    <string name="key_microphone_off">Microphone off</string>
+    <string name="key_headset_button">Headset button</string>
+    <string name="keys_playing">Playing</string>
+    <string name="key_play">Play</string>
+    <string name="key_pause">Pause</string>
+    <string name="key_stop">Stop</string>
+    <string name="key_previous">Previous</string>
+    <string name="key_next">Next</string>
+    <string name="key_record">Record</string>
+    <string name="key_rewind">Rewind</string>
+    <string name="key_fast_forward">Fast forward</string>
+    <string name="key_eject">Eject</string>
+    <string name="key_skip_back">Skip back</string>
+    <string name="key_skip_forward">Skip forward</string>
+    <string name="key_close_media">Close media</string>
+    <string name="key_step_back">Step back</string>
+    <string name="key_step_forward">Step forward</string>
+    <string name="key_disc_menu">Disc menu</string>
+    <string name="key_thumbs_up">Thumbs up</string>
+    <string name="key_thumbs_down">Thumbs down</string>
+    <string name="keys_channels">Channels</string>
+    <string name="key_channel_up">Channel up</string>
+    <string name="key_channel_down">Channel down</string>
+    <string name="key_last_channel">Last channel</string>
+    <string name="key_info">Info</string>
+    <string name="key_recordings">Recordings</string>
+    <string name="key_timer">Timer</string>
+    <string name="key_teletext">Teletext</string>
+    <string name="key_data_service">Data service</string>
+    <string name="key_contents_menu">Contents menu</string>
+    <string name="key_red">Red</string>
+    <string name="key_green">Green</string>
+    <string name="key_yellow">Yellow</string>
+    <string name="key_blue">Blue</string>
+    <string name="key_enter_a_number">Enter a number</string>
+    <string name="key_0" translatable="false">0</string>
+    <string name="key_1" translatable="false">1</string>
+    <string name="key_2" translatable="false">2</string>
+    <string name="key_3" translatable="false">3</string>
+    <string name="key_4" translatable="false">4</string>
+    <string name="key_5" translatable="false">5</string>
+    <string name="key_6" translatable="false">6</string>
+    <string name="key_7" translatable="false">7</string>
+    <string name="key_8" translatable="false">8</string>
+    <string name="key_9" translatable="false">9</string>
+    <string name="key_11" translatable="false">11</string>
+    <string name="key_12" translatable="false">12</string>
+    <string name="key_star">Star</string>
+    <string name="key_hash">Hash</string>
+    <string name="keys_getting_around">Getting around</string>
+    <string name="key_home">Home</string>
+    <string name="key_back">Back</string>
+    <string name="key_select">Select</string>
+    <string name="key_up">Up</string>
+    <string name="key_down">Down</string>
+    <string name="key_left">Left</string>
+    <string name="key_right">Right</string>
+    <string name="key_up_left">Up left</string>
+    <string name="key_up_right">Up right</string>
+    <string name="key_down_left">Down left</string>
+    <string name="key_down_right">Down right</string>
+    <string name="key_menu">Menu</string>
+    <string name="key_recent_apps">Recent apps</string>
+    <string name="key_search">Search</string>
+    <string name="key_assistant">Assistant</string>
+    <string name="key_voice">Voice</string>
+    <string name="key_notifications">Notifications</string>
+    <string name="key_bookmark">Bookmark</string>
+    <string name="key_switch_profile">Switch profile</string>
+    <string name="key_help">Help</string>
+    <string name="key_media_menu">Media menu</string>
+    <string name="key_page_up">Page up</string>
+    <string name="key_page_down">Page down</string>
+    <string name="key_refresh">Refresh</string>
+    <string name="key_forward">Forward</string>
+    <string name="key_previous_item">Previous item</string>
+    <string name="key_next_item">Next item</string>
+    <string name="key_go_in">Go in</string>
+    <string name="key_go_out">Go out</string>
+    <string name="key_system_up">System up</string>
+    <string name="key_system_down">System down</string>
+    <string name="key_system_left">System left</string>
+    <string name="key_system_right">System right</string>
+    <string name="key_window">Window</string>
+    <string name="key_pairing">Pairing</string>
+    <string name="keys_power">Power</string>
+    <string name="key_sleep">Sleep</string>
+    <string name="key_light_sleep">Light sleep</string>
+    <string name="key_wake_up">Wake up</string>
+    <string name="key_tv_power">TV power</string>
+    <string name="key_box_power">Box power</string>
+    <string name="key_receiver_power">Receiver power</string>
+    <string name="keys_picture">Picture</string>
+    <string name="key_picture_size">Picture size</string>
+    <string name="key_zoom_in">Zoom in</string>
+    <string name="key_zoom_out">Zoom out</string>
+    <string name="key_brighter">Brighter</string>
+    <string name="key_darker">Darker</string>
+    <string name="key_3d" translatable="false">3D</string>
+    <string name="keys_app_keys">App keys</string>
+    <string name="key_video_app_1">Video app 1</string>
+    <string name="key_video_app_2">Video app 2</string>
+    <string name="key_video_app_3">Video app 3</string>
+    <string name="key_video_app_4">Video app 4</string>
+    <string name="key_video_app_5">Video app 5</string>
+    <string name="key_video_app_6">Video app 6</string>
+    <string name="key_video_app_7">Video app 7</string>
+    <string name="key_video_app_8">Video app 8</string>
+    <string name="key_featured_app_1">Featured app 1</string>
+    <string name="key_featured_app_2">Featured app 2</string>
+    <string name="key_featured_app_3">Featured app 3</string>
+    <string name="key_featured_app_4">Featured app 4</string>
+    <string name="key_demo_app_1">Demo app 1</string>
+    <string name="key_demo_app_2">Demo app 2</string>
+    <string name="key_demo_app_3">Demo app 3</string>
+    <string name="key_demo_app_4">Demo app 4</string>
+    <string name="key_browser">Browser</string>
+    <string name="key_mail">Mail</string>
+    <string name="key_music">Music</string>
+    <string name="key_calendar">Calendar</string>
+    <string name="key_contacts">Contacts</string>
+    <string name="key_calculator">Calculator</string>
+    <string name="key_camera">Camera</string>
+    <string name="keys_gamepad">Gamepad</string>
+    <string name="key_pad_a">Pad A</string>
+    <string name="key_pad_b">Pad B</string>
+    <string name="key_pad_c">Pad C</string>
+    <string name="key_pad_x">Pad X</string>
+    <string name="key_pad_y">Pad Y</string>
+    <string name="key_pad_z">Pad Z</string>
+    <string name="key_l1" translatable="false">L1</string>
+    <string name="key_r1" translatable="false">R1</string>
+    <string name="key_l2" translatable="false">L2</string>
+    <string name="key_r2" translatable="false">R2</string>
+    <string name="key_left_stick">Left stick</string>
+    <string name="key_right_stick">Right stick</string>
+    <string name="key_start">Start</string>
+    <string name="key_pad_select">Pad select</string>
+    <string name="key_mode">Mode</string>
+    <string name="key_pad_1">Pad 1</string>
+    <string name="key_pad_2">Pad 2</string>
+    <string name="key_pad_3">Pad 3</string>
+    <string name="key_pad_4">Pad 4</string>
+    <string name="key_pad_5">Pad 5</string>
+    <string name="key_pad_6">Pad 6</string>
+    <string name="key_pad_7">Pad 7</string>
+    <string name="key_pad_8">Pad 8</string>
+    <string name="key_pad_9">Pad 9</string>
+    <string name="key_pad_10">Pad 10</string>
+    <string name="key_pad_11">Pad 11</string>
+    <string name="key_pad_12">Pad 12</string>
+    <string name="key_pad_13">Pad 13</string>
+    <string name="key_pad_14">Pad 14</string>
+    <string name="key_pad_15">Pad 15</string>
+    <string name="key_pad_16">Pad 16</string>
+    <string name="keys_keyboard">Keyboard</string>
+    <string name="key_a" translatable="false">A</string>
+    <string name="key_b" translatable="false">B</string>
+    <string name="key_c" translatable="false">C</string>
+    <string name="key_d" translatable="false">D</string>
+    <string name="key_e" translatable="false">E</string>
+    <string name="key_f" translatable="false">F</string>
+    <string name="key_g" translatable="false">G</string>
+    <string name="key_h" translatable="false">H</string>
+    <string name="key_i" translatable="false">I</string>
+    <string name="key_j" translatable="false">J</string>
+    <string name="key_k" translatable="false">K</string>
+    <string name="key_l" translatable="false">L</string>
+    <string name="key_m" translatable="false">M</string>
+    <string name="key_n" translatable="false">N</string>
+    <string name="key_o" translatable="false">O</string>
+    <string name="key_p" translatable="false">P</string>
+    <string name="key_q" translatable="false">Q</string>
+    <string name="key_r" translatable="false">R</string>
+    <string name="key_s" translatable="false">S</string>
+    <string name="key_t" translatable="false">T</string>
+    <string name="key_u" translatable="false">U</string>
+    <string name="key_v" translatable="false">V</string>
+    <string name="key_w" translatable="false">W</string>
+    <string name="key_x" translatable="false">X</string>
+    <string name="key_y" translatable="false">Y</string>
+    <string name="key_z" translatable="false">Z</string>
+    <string name="key_enter">Enter</string>
+    <string name="key_space">Space</string>
+    <string name="key_backspace">Backspace</string>
+    <string name="key_delete">Delete</string>
+    <string name="key_tab">Tab</string>
+    <string name="key_escape">Escape</string>
+    <string name="key_clear">Clear</string>
+    <string name="key_shift_left">Shift left</string>
+    <string name="key_shift_right">Shift right</string>
+    <string name="key_ctrl_left">Ctrl left</string>
+    <string name="key_ctrl_right">Ctrl right</string>
+    <string name="key_alt_left">Alt left</string>
+    <string name="key_alt_right">Alt right</string>
+    <string name="key_meta_left">Meta left</string>
+    <string name="key_meta_right">Meta right</string>
+    <string name="key_caps_lock">Caps lock</string>
+    <string name="key_function">Function</string>
+    <string name="key_symbol">Symbol</string>
+    <string name="key_num">Num</string>
+    <string name="key_num_lock">Num lock</string>
+    <string name="key_scroll_lock">Scroll lock</string>
+    <string name="key_print_screen">Print screen</string>
+    <string name="key_break">Break</string>
+    <string name="key_insert">Insert</string>
+    <string name="key_start_of_line">Start of line</string>
+    <string name="key_end_of_line">End of line</string>
+    <string name="key_cut">Cut</string>
+    <string name="key_copy">Copy</string>
+    <string name="key_paste">Paste</string>
+    <string name="key_comma">Comma</string>
+    <string name="key_period">Period</string>
+    <string name="key_grave">Grave</string>
+    <string name="key_minus">Minus</string>
+    <string name="key_equals">Equals</string>
+    <string name="key_left_bracket">Left bracket</string>
+    <string name="key_right_bracket">Right bracket</string>
+    <string name="key_backslash">Backslash</string>
+    <string name="key_semicolon">Semicolon</string>
+    <string name="key_apostrophe">Apostrophe</string>
+    <string name="key_slash">Slash</string>
+    <string name="key_at">At</string>
+    <string name="key_plus">Plus</string>
+    <string name="key_pictures">Pictures</string>
+    <string name="key_character_set">Character set</string>
+    <string name="key_language">Language</string>
+    <string name="key_f1" translatable="false">F1</string>
+    <string name="key_f2" translatable="false">F2</string>
+    <string name="key_f3" translatable="false">F3</string>
+    <string name="key_f4" translatable="false">F4</string>
+    <string name="key_f5" translatable="false">F5</string>
+    <string name="key_f6" translatable="false">F6</string>
+    <string name="key_f7" translatable="false">F7</string>
+    <string name="key_f8" translatable="false">F8</string>
+    <string name="key_f9" translatable="false">F9</string>
+    <string name="key_f10" translatable="false">F10</string>
+    <string name="key_f11" translatable="false">F11</string>
+    <string name="key_f12" translatable="false">F12</string>
+    <string name="key_numpad_0">Numpad 0</string>
+    <string name="key_numpad_1">Numpad 1</string>
+    <string name="key_numpad_2">Numpad 2</string>
+    <string name="key_numpad_3">Numpad 3</string>
+    <string name="key_numpad_4">Numpad 4</string>
+    <string name="key_numpad_5">Numpad 5</string>
+    <string name="key_numpad_6">Numpad 6</string>
+    <string name="key_numpad_7">Numpad 7</string>
+    <string name="key_numpad_8">Numpad 8</string>
+    <string name="key_numpad_9">Numpad 9</string>
+    <string name="key_numpad_divide">Numpad divide</string>
+    <string name="key_numpad_multiply">Numpad multiply</string>
+    <string name="key_numpad_minus">Numpad minus</string>
+    <string name="key_numpad_plus">Numpad plus</string>
+    <string name="key_numpad_dot">Numpad dot</string>
+    <string name="key_numpad_comma">Numpad comma</string>
+    <string name="key_numpad_enter">Numpad enter</string>
+    <string name="key_numpad_equals">Numpad equals</string>
+    <string name="key_numpad_left_bracket">Numpad left bracket</string>
+    <string name="key_numpad_right_bracket">Numpad right bracket</string>
+    <string name="key_zenkaku_hankaku">Zenkaku Hankaku</string>
+    <string name="key_eisu">Eisu</string>
+    <string name="key_muhenkan">Muhenkan</string>
+    <string name="key_henkan">Henkan</string>
+    <string name="key_katakana_hiragana">Katakana Hiragana</string>
+    <string name="key_yen">Yen</string>
+    <string name="key_ro">Ro</string>
+    <string name="key_kana">Kana</string>
+    <string name="keys_phone_and_watch">Phone and watch</string>
+    <string name="key_call">Call</string>
+    <string name="key_end_call">End call</string>
+    <string name="key_soft_left">Soft left</string>
+    <string name="key_soft_right">Soft right</string>
+    <string name="key_camera_focus">Camera focus</string>
+    <string name="key_silent_mode">Silent mode</string>
+    <string name="key_watch_button">Watch button</string>
+    <string name="key_watch_button_1">Watch button 1</string>
+    <string name="key_watch_button_2">Watch button 2</string>
+    <string name="key_watch_button_3">Watch button 3</string>
+    <!-- What stands on a key without an icon, when that is not its name. -->
+    <string name="sign_analog_tv" translatable="false">ATV</string>
+    <string name="sign_digital_tv" translatable="false">DTV</string>
+    <string name="sign_satellite_bs" translatable="false">BS</string>
+    <string name="sign_satellite_cs" translatable="false">CS</string>
+    <string name="sign_satellite_service" translatable="false">SAT</string>
+    <string name="sign_composite_1" translatable="false">AV 1</string>
+    <string name="sign_composite_2" translatable="false">AV 2</string>
+    <string name="sign_component_1" translatable="false">YUV 1</string>
+    <string name="sign_component_2" translatable="false">YUV 2</string>
+    <string name="sign_box_input" translatable="false">BOX</string>
+    <string name="sign_receiver_input" translatable="false">AVR</string>
+    <string name="sign_description_louder" translatable="false">AD+</string>
+    <string name="sign_description_quieter" translatable="false">AD−</string>
+    <string name="sign_close_media" translatable="false">CLOSE</string>
+    <string name="sign_step_back" translatable="false">−1</string>
+    <string name="sign_step_forward" translatable="false">+1</string>
+    <string name="sign_disc_menu" translatable="false">DISC</string>
+    <string name="sign_channel_up" translatable="false">CH+</string>
+    <string name="sign_channel_down" translatable="false">CH−</string>
+    <string name="sign_teletext" translatable="false">TXT</string>
+    <string name="sign_data_service" translatable="false">DATA</string>
+    <string name="sign_contents_menu" translatable="false">LIST</string>
+    <string name="sign_enter_a_number" translatable="false">−/−−</string>
+    <string name="sign_star" translatable="false">✱</string>
+    <string name="sign_hash" translatable="false">#</string>
+    <string name="sign_select" translatable="false">OK</string>
+    <string name="sign_up_left" translatable="false">↖</string>
+    <string name="sign_up_right" translatable="false">↗</string>
+    <string name="sign_down_left" translatable="false">↙</string>
+    <string name="sign_down_right" translatable="false">↘</string>
+    <string name="sign_media_menu" translatable="false">MEDIA</string>
+    <string name="sign_page_up" translatable="false">PG UP</string>
+    <string name="sign_page_down" translatable="false">PG DN</string>
+    <string name="sign_forward" translatable="false">FWD</string>
+    <string name="sign_previous_item" translatable="false">PREV</string>
+    <string name="sign_next_item" translatable="false">NEXT</string>
+    <string name="sign_go_in" translatable="false">IN</string>
+    <string name="sign_go_out" translatable="false">OUT</string>
+    <string name="sign_system_up" translatable="false">SYS ↑</string>
+    <string name="sign_system_down" translatable="false">SYS ↓</string>
+    <string name="sign_system_left" translatable="false">SYS ←</string>
+    <string name="sign_system_right" translatable="false">SYS →</string>
+    <string name="sign_window" translatable="false">WIN</string>
+    <string name="sign_light_sleep" translatable="false">ZZZ</string>
+    <string name="sign_tv_power" translatable="false">TV ⏻</string>
+    <string name="sign_box_power" translatable="false">BOX ⏻</string>
+    <string name="sign_receiver_power" translatable="false">AVR ⏻</string>
+    <string name="sign_video_app_1" translatable="false">V1</string>
+    <string name="sign_video_app_2" translatable="false">V2</string>
+    <string name="sign_video_app_3" translatable="false">V3</string>
+    <string name="sign_video_app_4" translatable="false">V4</string>
+    <string name="sign_video_app_5" translatable="false">V5</string>
+    <string name="sign_video_app_6" translatable="false">V6</string>
+    <string name="sign_video_app_7" translatable="false">V7</string>
+    <string name="sign_video_app_8" translatable="false">V8</string>
+    <string name="sign_featured_app_1" translatable="false">F-1</string>
+    <string name="sign_featured_app_2" translatable="false">F-2</string>
+    <string name="sign_featured_app_3" translatable="false">F-3</string>
+    <string name="sign_featured_app_4" translatable="false">F-4</string>
+    <string name="sign_demo_app_1" translatable="false">D1</string>
+    <string name="sign_demo_app_2" translatable="false">D2</string>
+    <string name="sign_demo_app_3" translatable="false">D3</string>
+    <string name="sign_demo_app_4" translatable="false">D4</string>
+    <string name="sign_pad_a" translatable="false">A</string>
+    <string name="sign_pad_b" translatable="false">B</string>
+    <string name="sign_pad_c" translatable="false">C</string>
+    <string name="sign_pad_x" translatable="false">X</string>
+    <string name="sign_pad_y" translatable="false">Y</string>
+    <string name="sign_pad_z" translatable="false">Z</string>
+    <string name="sign_left_stick" translatable="false">L3</string>
+    <string name="sign_right_stick" translatable="false">R3</string>
+    <string name="sign_start" translatable="false">START</string>
+    <string name="sign_pad_select" translatable="false">SEL</string>
+    <string name="sign_mode" translatable="false">MODE</string>
+    <string name="sign_pad_1" translatable="false">P1</string>
+    <string name="sign_pad_2" translatable="false">P2</string>
+    <string name="sign_pad_3" translatable="false">P3</string>
+    <string name="sign_pad_4" translatable="false">P4</string>
+    <string name="sign_pad_5" translatable="false">P5</string>
+    <string name="sign_pad_6" translatable="false">P6</string>
+    <string name="sign_pad_7" translatable="false">P7</string>
+    <string name="sign_pad_8" translatable="false">P8</string>
+    <string name="sign_pad_9" translatable="false">P9</string>
+    <string name="sign_pad_10" translatable="false">P10</string>
+    <string name="sign_pad_11" translatable="false">P11</string>
+    <string name="sign_pad_12" translatable="false">P12</string>
+    <string name="sign_pad_13" translatable="false">P13</string>
+    <string name="sign_pad_14" translatable="false">P14</string>
+    <string name="sign_pad_15" translatable="false">P15</string>
+    <string name="sign_pad_16" translatable="false">P16</string>
+    <string name="sign_enter" translatable="false">↵</string>
+    <string name="sign_space" translatable="false">SPACE</string>
+    <string name="sign_delete" translatable="false">DEL</string>
+    <string name="sign_tab" translatable="false">TAB</string>
+    <string name="sign_escape" translatable="false">ESC</string>
+    <string name="sign_clear" translatable="false">CLEAR</string>
+    <string name="sign_shift_left" translatable="false">SHIFT</string>
+    <string name="sign_ctrl_left" translatable="false">CTRL</string>
+    <string name="sign_alt_left" translatable="false">ALT</string>
+    <string name="sign_meta_left" translatable="false">META</string>
+    <string name="sign_caps_lock" translatable="false">CAPS</string>
+    <string name="sign_function" translatable="false">FN</string>
+    <string name="sign_symbol" translatable="false">SYM</string>
+    <string name="sign_num_lock" translatable="false">NUM</string>
+    <string name="sign_scroll_lock" translatable="false">SCRL</string>
+    <string name="sign_print_screen" translatable="false">PRT</string>
+    <string name="sign_break" translatable="false">BREAK</string>
+    <string name="sign_insert" translatable="false">INS</string>
+    <string name="sign_start_of_line" translatable="false">HOME</string>
+    <string name="sign_end_of_line" translatable="false">END</string>
+    <string name="sign_comma" translatable="false">,</string>
+    <string name="sign_period" translatable="false">.</string>
+    <string name="sign_grave" translatable="false">`</string>
+    <string name="sign_minus" translatable="false">-</string>
+    <string name="sign_equals" translatable="false">=</string>
+    <string name="sign_left_bracket" translatable="false">[</string>
+    <string name="sign_right_bracket" translatable="false">]</string>
+    <string name="sign_backslash" translatable="false">\\</string>
+    <string name="sign_semicolon" translatable="false">;</string>
+    <string name="sign_apostrophe" translatable="false">\'</string>
+    <string name="sign_slash" translatable="false">/</string>
+    <string name="sign_at" translatable="false">\@</string>
+    <string name="sign_plus" translatable="false">+</string>
+    <string name="sign_pictures" translatable="false">PICT</string>
+    <string name="sign_character_set" translatable="false">CHAR</string>
+    <string name="sign_language" translatable="false">LANG</string>
+    <string name="sign_numpad_0" translatable="false">N0</string>
+    <string name="sign_numpad_1" translatable="false">N1</string>
+    <string name="sign_numpad_2" translatable="false">N2</string>
+    <string name="sign_numpad_3" translatable="false">N3</string>
+    <string name="sign_numpad_4" translatable="false">N4</string>
+    <string name="sign_numpad_5" translatable="false">N5</string>
+    <string name="sign_numpad_6" translatable="false">N6</string>
+    <string name="sign_numpad_7" translatable="false">N7</string>
+    <string name="sign_numpad_8" translatable="false">N8</string>
+    <string name="sign_numpad_9" translatable="false">N9</string>
+    <string name="sign_numpad_divide" translatable="false">N/</string>
+    <string name="sign_numpad_multiply" translatable="false">N×</string>
+    <string name="sign_numpad_minus" translatable="false">N−</string>
+    <string name="sign_numpad_plus" translatable="false">N+</string>
+    <string name="sign_numpad_dot" translatable="false">N.</string>
+    <string name="sign_numpad_comma" translatable="false">N,</string>
+    <string name="sign_numpad_enter" translatable="false">N↵</string>
+    <string name="sign_numpad_equals" translatable="false">N=</string>
+    <string name="sign_numpad_left_bracket" translatable="false">N(</string>
+    <string name="sign_numpad_right_bracket" translatable="false">N)</string>
+    <string name="sign_zenkaku_hankaku" translatable="false">全半</string>
+    <string name="sign_eisu" translatable="false">英数</string>
+    <string name="sign_muhenkan" translatable="false">無変換</string>
+    <string name="sign_henkan" translatable="false">変換</string>
+    <string name="sign_katakana_hiragana" translatable="false">カナ</string>
+    <string name="sign_yen" translatable="false">¥</string>
+    <string name="sign_ro" translatable="false">ろ</string>
+    <string name="sign_kana" translatable="false">かな</string>
+    <string name="sign_soft_left" translatable="false">SOFT L</string>
+    <string name="sign_soft_right" translatable="false">SOFT R</string>
+    <string name="sign_camera_focus" translatable="false">FOCUS</string>
+    <string name="sign_silent_mode" translatable="false">SILENT</string>
+    <string name="sign_watch_button" translatable="false">W</string>
+    <string name="sign_watch_button_1" translatable="false">W1</string>
+    <string name="sign_watch_button_2" translatable="false">W2</string>
+    <string name="sign_watch_button_3" translatable="false">W3</string>
+</resources>

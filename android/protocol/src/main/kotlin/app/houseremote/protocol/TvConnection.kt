@@ -46,7 +46,11 @@ enum class Status {
 
     /** The phone itself has none, so nothing can be tried. */
     NoWifi,
-    NotPaired,
+    NotPaired;
+
+    /** Whether the TV can be reached, also with its screen off. */
+    val isReached
+        get() = this == Connected || this == Off
 }
 
 /** One step of the volume. */
@@ -59,12 +63,14 @@ class VolumeStep(val louder: Boolean)
  * number is dropped, so a slow old attempt can never replace a newer one. A key press that was sent is never sent
  * again.
  *
- * [now] has to keep counting while the phone sleeps. [open] returns a link that is ready for keys.
+ * [now] has to keep counting while the phone sleeps. [onApp] is told the package name of the app on the TV's screen
+ * when the TV becomes the selected one, and of each new app while it is. [open] returns a link that is ready for keys.
  */
 class TvConnection(
     private val scope: CoroutineScope,
     private val now: () -> Long,
     private val log: (String) -> Unit = {},
+    private val onApp: (String) -> Unit = {},
     private val open: suspend () -> Link,
 ) {
     /** Suspect: the link is open but silent, and a replacement is on its way. */
@@ -244,6 +250,12 @@ class TvConnection(
             retries = 0
             connect()
         }
+    }
+
+    /** Tries to reach the TV now, if it cannot be reached. */
+    fun reach() = post {
+        checkSilence()
+        hurry()
     }
 
     fun addressFound() = post { if (phase != Phase.Idle && phase != Phase.Ready) connect() }
@@ -538,6 +550,8 @@ class TvConnection(
                 override fun fieldOpened(field: TvField?) = post {
                     if (isCurrent() && selected) this@TvConnection.fieldOpened(field)
                 }
+
+                override fun appShown(app: String) = post { if (isCurrent() && selected) onApp(app) }
 
                 override fun keyboardMoved(isUp: Boolean) = post { if (isCurrent()) showKeyboard(isUp) }
 

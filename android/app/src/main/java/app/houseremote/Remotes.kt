@@ -11,6 +11,7 @@ import app.houseremote.protocol.DeviceInfo
 import app.houseremote.protocol.NotPairedException
 import app.houseremote.protocol.PAIRING_PORT
 import app.houseremote.protocol.Pairing
+import app.houseremote.protocol.Press
 import app.houseremote.protocol.REMOTE_PORT
 import app.houseremote.protocol.SHIELD_APPS_PORT
 import app.houseremote.protocol.ShieldApps
@@ -67,7 +68,25 @@ class Tv(saved: SavedTv, val connection: TvConnection, @Volatile var host: Strin
     /** Only the TV itself says it, so this waits a moment for one that is not connected yet. Null if it stays away. */
     suspend fun isShield() =
         withTimeoutOrNull(WAIT_FOR_TV_MS) { connection.model.filterNotNull().first().startsWith("SHIELD") }
+
+    /** Tries to reach it now, for a moment. True once it can be reached. */
+    suspend fun comesBack(): Boolean {
+        connection.reach()
+        return withTimeoutOrNull(WAIT_FOR_TV_MS) { connection.status.first { it.isReached } } != null
+    }
 }
+
+/** The spot number [index] of [tv]'s remote, and whether its key for a long press is meant. */
+data class Place(val tv: Tv, val index: Int, val isLong: Boolean = false) {
+    val spot
+        get() = tv.saved.spots[index]
+
+    val key
+        get() = spot[isLong]
+}
+
+/** The TV that [key] is for. */
+fun List<Tv>.of(key: OwnKey?) = key?.let { find { tv -> tv.saved.key == it.tv } }
 
 /** What is open over the remote. */
 sealed interface Panel {
@@ -76,7 +95,7 @@ sealed interface Panel {
 
     /**
      * The code that [tv] shows is being typed. It is [ready] once the TV shows it. A Shield's code [forApps] has only
-     * digits.
+     * digits. [place] is as in [Apps].
      */
     data class Code(
         val tv: FoundTv,
@@ -84,10 +103,23 @@ sealed interface Panel {
         val code: String = "",
         val ready: Boolean = false,
         val wrong: Boolean = false,
+        val place: Place? = null,
     ) : Panel
 
-    /** The [apps] of [tv], which are asked for with [pass] on a Shield. [failed] when it did not answer. */
-    data class Apps(val tv: Tv, val apps: List<TvApp>, val pass: ShieldPass?, val failed: Boolean = false) : Panel
+    /**
+     * The [apps] of [tv], which are asked for with [pass] on a Shield. [failed] when it did not answer. [place] is the
+     * spot that one of them is for, or null when it is to be opened.
+     */
+    data class Apps(
+        val tv: Tv,
+        val apps: List<TvApp>,
+        val pass: ShieldPass?,
+        val failed: Boolean = false,
+        val place: Place? = null,
+    ) : Panel
+
+    /** A key would have flipped to [tv], which cannot be reached. */
+    data class Away(val tv: Tv) : Panel
 
     /** The remotes side by side. */
     data object Cards : Panel
@@ -95,13 +127,34 @@ sealed interface Panel {
     /** The settings of [tv]'s remote, over the cards. */
     data class RemoteSettings(val tv: Tv) : Panel
 
+    /** All keys, one of which is for the spot at [place]. There it will control [tv]. */
+    data class Keys(val place: Place, val tv: Tv) : Panel
+
+    /** What is in the spot at [place]. */
+    data class InSpot(val place: Place) : Panel
+
     /** The app's own settings, or the [licences] that they lead to. */
     data class AppSettings(val licences: Boolean = false) : Panel
 }
 
+/** The spot that is being filled. */
+val Panel?.place
+    get() =
+        when (this) {
+            is Panel.Keys -> place
+            is Panel.InSpot -> place
+            is Panel.Apps -> place
+            is Panel.Code -> place
+            else -> null
+        }
+
+/** Whether a sheet about the remote in the middle lies over the cards. */
+val Panel?.isAboutCard
+    get() = this is Panel.RemoteSettings || place != null
+
 /** Whether the remotes stand side by side, also under something else. */
 val Panel?.isZoomedOut
-    get() = this is Panel.Cards || this is Panel.RemoteSettings || this is Panel.AppSettings
+    get() = this is Panel.Cards || this is Panel.AppSettings || isAboutCard
 
 /** Why pairing with [tv] did not work. */
 data class Problem(val tv: FoundTv, val tooManyAttempts: Boolean)
@@ -130,10 +183,10 @@ class Remotes(private val context: Context) {
     private val saved = Saved(context)
     private val hops = HopLog(context)
     private val wifi: Wifi
+    private val hand: Hand
 
     private val visible = MutableStateFlow(false)
     private val tvList = MutableStateFlow<List<Tv>>(emptyList())
-    private val chosen = MutableStateFlow<Tv?>(null)
     private val foundTvs = MutableStateFlow<List<FoundTv>>(emptyList())
     private val openPanel = MutableStateFlow<Panel?>(null)
     private val hasNetwork = MutableStateFlow(false)
@@ -146,7 +199,9 @@ class Remotes(private val context: Context) {
     private val phoneName = context.getString(R.string.phone_name, Build.MODEL)
 
     val tvs: StateFlow<List<Tv>> = tvList.asStateFlow()
-    val current: StateFlow<Tv?> = chosen.asStateFlow()
+    val current: StateFlow<Tv?>
+        get() = hand.tv
+
     /** Seen on this Wi-Fi, also those that are paired. */
     val found: StateFlow<List<FoundTv>> = foundTvs.asStateFlow()
     val panel: StateFlow<Panel?> = openPanel.asStateFlow()
@@ -160,8 +215,8 @@ class Remotes(private val context: Context) {
     init {
         val before = saved.load()
         tvList.value = before.tvs.map(::connect)
-        chosen.value = tvList.value.find { it.saved.key == before.current } ?: tvList.value.firstOrNull()
-        chosen.value?.connection?.select(true)
+        val last = tvList.value.find { it.saved.key == before.current } ?: tvList.value.firstOrNull()
+        hand = Hand(last) { scope.launch(Dispatchers.IO) { save() } }
         wifi =
             Wifi(context) { network ->
                 hasNetwork.value = network != null
@@ -173,6 +228,7 @@ class Remotes(private val context: Context) {
         scope.launch { saved.identity } // making it takes a moment, so it is ready before the first pairing
         scope.launch { searchWhenNeeded() }
         scope.launch { recordWhileTvListens() }
+        scope.launch { openPanel.collect { hand.cover(it != null) } }
     }
 
     /** How many of the app's screens are open. Opened again right after it was left, it has two for a moment. */
@@ -191,14 +247,7 @@ class Remotes(private val context: Context) {
         tvList.value.forEach { it.connection.hide() }
     }
 
-    fun choose(tv: Tv?) {
-        val before = chosen.value
-        if (before === tv) return
-        chosen.value = tv
-        before?.connection?.select(false)
-        tv?.connection?.select(true)
-        scope.launch(Dispatchers.IO) { save() }
-    }
+    fun choose(tv: Tv?) = hand.choose(tv)
 
     /**
      * One at a time, so that what is written last is the newest. On a phone without free storage nothing is written,
@@ -207,7 +256,7 @@ class Remotes(private val context: Context) {
     @Synchronized
     private fun save() {
         try {
-            saved.save(SavedTvs(tvList.value.map { it.saved.copy(host = it.host) }, chosen.value?.saved?.key))
+            saved.save(SavedTvs(tvList.value.map { it.saved.copy(host = it.host) }, hand.last?.saved?.key))
         } catch (e: IOException) {
             hops.add("Not saved: ${e.javaClass.simpleName}")
         }
@@ -220,6 +269,7 @@ class Remotes(private val context: Context) {
                 scope,
                 now = SystemClock::elapsedRealtime,
                 log = { hops.add("TV ${tvList.value.indexOf(made) + 1}: $it") },
+                onApp = { hand.shows(made, it) },
             ) {
                 val host = made.host
                 try {
@@ -242,7 +292,7 @@ class Remotes(private val context: Context) {
 
     /** The microphone is on only while the TV on screen listens. */
     private suspend fun recordWhileTvListens() =
-        chosen
+        current
             .flatMapLatest { tv ->
                 tv?.connection?.listening?.map { listens -> tv.connection.takeIf { listens } } ?: flowOf(null)
             }
@@ -305,7 +355,7 @@ class Remotes(private val context: Context) {
         openPanel.update { panel ->
             when {
                 panel is Panel.AppSettings && panel.licences -> Panel.AppSettings()
-                panel is Panel.AppSettings || panel is Panel.RemoteSettings -> Panel.Cards
+                panel is Panel.AppSettings || panel.isAboutCard -> Panel.Cards
                 else -> null
             }
         }
@@ -318,7 +368,68 @@ class Remotes(private val context: Context) {
     }
 
     fun openRemoteSettings() {
-        chosen.value?.let { openPanel.value = Panel.RemoteSettings(it) }
+        current.value?.let { openPanel.value = Panel.RemoteSettings(it) }
+    }
+
+    /** For the spot number [index] of the remote in the middle. */
+    fun openSpot(index: Int) {
+        val place = Place(current.value ?: return, index)
+        openPanel.value = if (place.spot.shown == null) Panel.Keys(place, place.tv) else Panel.InSpot(place)
+    }
+
+    /** The key will be for the TV that the one before it was for, or else for the remote's own. */
+    fun openKeys(place: Place, tv: Tv = tvList.value.of(place.key) ?: place.tv) {
+        pairing?.cancel()
+        openPanel.value = Panel.Keys(place, tv)
+    }
+
+    /** One of the keys that are shown was touched. */
+    fun pick(code: Int) {
+        val (place, tv) = openPanel.value as? Panel.Keys ?: return
+        if (code == Code.APP) openApps(tv, place) else put(place, OwnKey(tv.saved.key, code))
+    }
+
+    /** What is in the spot, or the app that is being picked, is for [tv] now. That has other apps to pick from. */
+    fun move(place: Place, tv: Tv) {
+        val key = place.key?.takeIf { it.app == null && openPanel.value !is Panel.Apps }
+        if (key == null) openApps(tv, place) else put(place, key.copy(tv = tv.saved.key))
+    }
+
+    fun empty(place: Place) = put(place, null)
+
+    private fun put(place: Place, key: OwnKey?) {
+        val spots = place.tv.saved.spots.toMutableList()
+        spots[place.index] = spots[place.index].with(key, place.isLong)
+        change(place.tv) { it.copy(spots = spots) }
+        openPanel.value = Panel.InSpot(place)
+    }
+
+    /** A [touch] of the spot number [index] on [tv]'s remote. */
+    fun touchSpot(tv: Tv, index: Int, touch: Press) {
+        when (val rest = hand.touch(tv.saved.spots[index], tvList.value, touch)) {
+            is Rest.Open -> open(rest.app, rest.tv)
+            is Rest.Reach ->
+                scope.launch(Dispatchers.Main) {
+                    val isBack = rest.tv.comesBack()
+                    when {
+                        current.value !== tv || openPanel.value != null -> {} // something else was touched
+                        !isBack -> openPanel.value = Panel.Away(rest.tv)
+                        // The finger of a real long press may have lifted meanwhile.
+                        rest.press == Press.Tap -> touchSpot(tv, index, touch)
+                    }
+                }
+            null -> {}
+        }
+    }
+
+    private fun open(app: TvApp, tv: Tv) {
+        pairing?.cancel()
+        pairing =
+            scope.launch(Dispatchers.IO) {
+                val known = saved.apps(tv.saved)
+                val isShield = known != null || (tv.isShield() ?: return@launch)
+                start(app, Panel.Apps(tv, known?.apps.orEmpty(), known?.pass), isShield)
+            }
     }
 
     fun openAppSettings(licences: Boolean = false) {
@@ -339,7 +450,7 @@ class Remotes(private val context: Context) {
     /** The TV itself still knows this phone, but the app has to pair again to use it. */
     fun remove(tv: Tv) {
         val place = tvList.value.indexOf(tv)
-        tvList.update { it - tv }
+        tvList.update { it.without(tv) }
         choose(tvList.value.run { getOrNull(place) ?: lastOrNull() })
         openPanel.value = if (tvList.value.isEmpty()) null else Panel.Cards
         tv.connection.close()
@@ -385,55 +496,71 @@ class Remotes(private val context: Context) {
             }
     }
 
-    /** Opens the apps of the TV on screen, on the phone. A Shield says itself which ones it has. */
+    /** Opens the apps of the TV on screen, on the phone. */
     fun openApps() {
-        val tv = chosen.value ?: return
+        openApps(current.value ?: return, place = null)
+    }
+
+    /**
+     * The apps of [tv], to open one or to put it in the spot at [place]. A Shield says itself which ones it has. For a
+     * spot the sheet is open already, so it goes on at once, and says so when the TV stays away.
+     */
+    private fun openApps(tv: Tv, place: Place?) {
+        val empty = Panel.Apps(tv, emptyList(), pass = null, place = place)
+        if (place != null) openPanel.value = empty
         val under = openPanel.value
         pairing?.cancel()
         pairing =
             scope.launch(Dispatchers.IO) {
                 val known = saved.apps(tv.saved)
-                val isShield = known != null || (tv.isShield() ?: return@launch)
-                if (chosen.value !== tv || openPanel.value != under) return@launch // something else was touched
-                if (!isShield) {
-                    openPanel.value = Panel.Apps(tv, WellKnownApps, pass = null)
+                val isShield = if (known != null) true else tv.isShield()
+                val isOther = place == null && current.value !== tv
+                if (isOther || openPanel.value != under) return@launch // something else was touched
+                if (isShield != true) {
+                    if (isShield != null) openPanel.value = empty.copy(apps = WellKnownApps)
+                    else if (place != null) openPanel.value = empty.copy(failed = true)
                     return@launch
                 }
-                val before = Panel.Apps(tv, known?.apps.orEmpty(), known?.pass)
-                openPanel.value = if (known != null) before else Panel.Code(tv.toPair(), forApps = true)
+                val before = empty.copy(apps = known?.apps.orEmpty(), pass = known?.pass)
+                openPanel.value = if (known != null) before else Panel.Code(tv.toPair(), forApps = true, place = place)
                 onShield(before) { pass ->
                     val apps = list()
                     saved.save(tv.saved, SavedApps(pass, apps))
-                    follow(Panel.Apps(tv, apps, pass), tv)
+                    follow(before.copy(apps = apps, pass = pass), before)
                 }
             }
     }
 
-    /** Opens [app] on the TV whose apps are shown. */
-    fun start(app: TvApp) {
+    /** One of the apps that are shown was touched. */
+    fun pick(app: TvApp) {
         val panel = openPanel.value as? Panel.Apps ?: return
+        if (panel.place != null) {
+            pairing?.cancel()
+            return put(panel.place, OwnKey(panel.tv.saved.key, Code.APP, app))
+        }
+        hand.opensMore()
         closePanel()
-        if (panel.pass == null) {
-            panel.tv.connection.openApp(app.id)
-        } else {
-            pairing =
-                scope.launch(Dispatchers.IO) {
-                    onShield(panel) {
-                        start(app.id)
-                        onCode { null }
-                    }
-                }
+        pairing = scope.launch(Dispatchers.IO) { start(app, panel, isShield = panel.pass != null) }
+    }
+
+    /** Opens [app] on the TV of [panel]. */
+    private suspend fun start(app: TvApp, panel: Panel.Apps, isShield: Boolean) {
+        if (!isShield) return panel.tv.connection.openApp(app.id)
+        onShield(panel) {
+            start(app.id)
+            onCode { null }
         }
     }
 
     /**
-     * Opens [panel] where another one about the apps of [tv] is or was. Ends the coroutine that wanted to when its user
-     * has gone on to something else.
+     * Opens [panel] where [before] or another one that came from it is or was. Ends the coroutine that wanted to when
+     * its user has gone on to something else.
      */
-    private suspend fun follow(panel: Panel, tv: Tv) {
+    private suspend fun follow(panel: Panel, before: Panel.Apps) {
         currentCoroutineContext().ensureActive()
         val now = openPanel.value
-        if (chosen.value !== tv || !(now == null || now is Panel.Apps || now is Panel.Code))
+        val isOther = before.place == null && current.value !== before.tv
+        if (isOther || now.place != before.place || !(now == null || now is Panel.Apps || now is Panel.Code))
             throw CancellationException("something else is open")
         openPanel.value = panel
     }
@@ -450,7 +577,7 @@ class Remotes(private val context: Context) {
                     val isLetIn = shield.open(address, phoneName, known)
                     when {
                         known == null -> {
-                            val new = shield.newPass(panel.tv)
+                            val new = shield.newPass(panel)
                             saved.save(panel.tv.saved, SavedApps(new, panel.apps))
                             pass = new
                         }
@@ -465,12 +592,12 @@ class Remotes(private val context: Context) {
         } catch (e: IOException) {
             currentCoroutineContext().ensureActive()
             hops.add("Apps of a Shield: ${e.javaClass.simpleName}")
-            follow(panel.copy(pass = pass ?: panel.pass, failed = true), panel.tv)
+            follow(panel.copy(pass = pass ?: panel.pass, failed = true), panel)
         }
     }
 
-    private suspend fun ShieldApps.newPass(tv: Tv): ShieldPass {
-        follow(Panel.Code(tv.toPair(), forApps = true), tv)
+    private suspend fun ShieldApps.newPass(panel: Panel.Apps): ShieldPass {
+        follow(Panel.Code(panel.tv.toPair(), forApps = true, place = panel.place), panel)
         val phone = saved.identity.certificate.keyHash().take(PHONE_ID_LENGTH)
         while (true) {
             showCode()
@@ -499,7 +626,10 @@ class Remotes(private val context: Context) {
         openPanel.value = null
     }
 
-    /** A TV that was reset has another key than before. It keeps its place, its name and its colour here. */
+    /**
+     * A TV that was reset has another key than before. It keeps its place, its name, its colour and its spots here, and
+     * the keys for it in the spots of the others.
+     */
     private fun add(tv: FoundTv, key: String): Tv {
         val reset =
             tvList.value.find {
@@ -509,7 +639,7 @@ class Remotes(private val context: Context) {
             connect(
                 reset?.saved?.copy(key = key, host = tv.host) ?: SavedTv(key, tv.name, tv.host, tv.id, freeColor()),
             )
-        tvList.update { list -> if (reset == null) list + new else list.map { if (it === reset) new else it } }
+        tvList.update { list -> if (reset == null) list + new else list.with(new, inPlaceOf = reset) }
         if (reset != null) {
             reset.connection.close()
             saved.forgetApps(reset.saved)

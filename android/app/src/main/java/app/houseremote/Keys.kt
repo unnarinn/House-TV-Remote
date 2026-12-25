@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -72,6 +73,9 @@ private const val SOLID = .7f
 
 private const val PRESSED_CONTENT = .9f
 
+/** Whether keys can be touched. On a card they cannot, so that a touch picks the card. */
+val LocalTouch = staticCompositionLocalOf { true }
+
 /** The size of a round button while it is pressed. */
 const val PRESSED_ROUND = .93f
 
@@ -119,6 +123,7 @@ fun Modifier.touch(
     onFinger: (Float) -> Unit = {},
     onKey: (Press) -> Unit,
 ): Modifier = composed {
+    if (!LocalTouch.current) return@composed this
     val send by rememberUpdatedState(onKey)
     val pressed by rememberUpdatedState(onPressed)
     val vibration = LocalHapticFeedback.current
