@@ -187,8 +187,8 @@ private class KeyShape(private val rest: Dp, private val pressed: Dp, private va
 
 /**
  * A button. Pressed, its corners tighten and what is in it shrinks a little. A [round] one stays round and shrinks as a
- * whole. [line] is the colour of a thin line inside its edge. [held] is the colour that spreads from the finger while a
- * key with [Hold.Open] is held.
+ * whole. [line] is the colour of a thin line inside its edge, and [light] that of a soft light in the middle, which
+ * goes out while it is pressed. [held] is the colour that spreads from the finger while a key with [Hold.Open] is held.
  */
 @Composable
 fun Key(
@@ -200,6 +200,7 @@ fun Key(
     pressedCorner: Dp = Sizes.pressedCorner,
     round: Boolean = false,
     line: () -> Color = { Color.Transparent },
+    light: Color = Color.Transparent,
     hold: Hold = Hold.No,
     held: Color = Color.Transparent,
     onPressed: (Boolean) -> Unit = {},
@@ -229,6 +230,9 @@ fun Key(
             }
             .drawBehind {
                 drawRect(lerp(color, pressedColor, tone.value))
+                if (light.alpha > 0f) {
+                    drawCircle(Brush.radialGradient(listOf(light, light.copy(alpha = 0f))), alpha = 1 - tone.value)
+                }
                 if (spread.value > 0f) {
                     val from = Offset(finger, size.height / 2)
                     val radius = max(finger, size.width - finger) / SOLID * spread.value

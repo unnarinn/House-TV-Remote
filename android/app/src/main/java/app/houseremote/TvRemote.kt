@@ -394,8 +394,16 @@ private fun Keys(
     fun RowScope.place(weight: Float, height: Dp) = Modifier.weight(weight).height(height * scale).then(breath)
 
     @Composable
-    fun IconKey(icon: Int, iconSize: Dp, label: String, place: Modifier, hold: Hold = Hold.No, onKey: (Press) -> Unit) =
-        Key(label, place, greys.button, hold = hold, onKey = onKey) { pressed ->
+    fun IconKey(
+        icon: Int,
+        iconSize: Dp,
+        label: String,
+        place: Modifier,
+        light: Color = Color.Transparent,
+        hold: Hold = Hold.No,
+        onKey: (Press) -> Unit,
+    ) =
+        Key(label, place, greys.button, light = light, hold = hold, onKey = onKey) { pressed ->
             Icon(icon, iconSize, if (pressed) LocalLook.current.ink else greys.icon)
         }
 
@@ -406,7 +414,14 @@ private fun Keys(
             IconKey(R.drawable.back, Sizes.backIcon, stringResource(R.string.back), side) {
                 actions.onKey(Code.BACK, it)
             }
-            IconKey(R.drawable.home, Sizes.homeIcon, stringResource(R.string.home), home, Hold.LongPress) {
+            IconKey(
+                R.drawable.home,
+                Sizes.homeIcon,
+                stringResource(R.string.home),
+                home,
+                greys.homeLight,
+                Hold.LongPress,
+            ) {
                 actions.onKey(Code.HOME, it)
             }
             // Works as the finger lands, so that it can be tapped or held while talking.

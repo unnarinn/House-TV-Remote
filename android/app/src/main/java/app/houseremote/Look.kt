@@ -23,8 +23,17 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** The colours of the remote itself. [dial] is a gradient from top to bottom. */
-class Greys(val dial: Pair<Color, Color>, val button: Color, val icon: Color, val power: Color)
+/**
+ * The colours of the remote itself. [dial] is a gradient from top to bottom. [homeLight] is the middle of the light
+ * behind the icon of Home.
+ */
+class Greys(
+    val dial: Pair<Color, Color>,
+    val button: Color,
+    val icon: Color,
+    val power: Color,
+    val homeLight: Color,
+)
 
 /** [part] of the way from [from] to [to]. */
 fun between(from: Greys, to: Greys, part: Float) =
@@ -33,6 +42,7 @@ fun between(from: Greys, to: Greys, part: Float) =
         lerp(from.button, to.button, part),
         lerp(from.icon, to.icon, part),
         lerp(from.power, to.power, part),
+        lerp(from.homeLight, to.homeLight, part),
     )
 
 /** A TV's hue as a colour of this lightness and chroma. */
@@ -125,6 +135,7 @@ private val Dark =
                 button = Color(0xff1a1b1d),
                 icon = Color(0xffcdd0d6),
                 power = Color(0xfff45a56),
+                homeLight = Color(0x1acdd0d6),
             ),
         notConnected =
             Greys(
@@ -132,6 +143,7 @@ private val Dark =
                 button = Color(0xff101012),
                 icon = Color(0xff2a2c2f),
                 power = Color(0xff83312e),
+                homeLight = Color(0x00cdd0d6),
             ),
         screen = Color(0xff080809),
         behindCards = Color.Black,
@@ -169,6 +181,7 @@ private val Light =
                 button = Color(0xfff0f1f3),
                 icon = Color(0xff74777f),
                 power = Color(0xffd4302e),
+                homeLight = Color(0xd1ffffff),
             ),
         notConnected =
             Greys(
@@ -176,6 +189,7 @@ private val Light =
                 button = Color(0xfff9f9fa),
                 icon = Color(0xffdcdee1),
                 power = Color(0xffef958b),
+                homeLight = Color(0x00ffffff),
             ),
         screen = Color.White,
         behindCards = Color(0xffe3e5e9),
@@ -282,7 +296,7 @@ object Sizes {
     val keyGap = 14.dp
     val rowGap = 16.dp
     val keys = home + rowGap + lowKey
-    val homeIcon = 40.dp
+    val homeIcon = 52.dp
     val backIcon = 35.dp
     val lowIcon = 31.dp
     val pressedCorner = 26.dp
