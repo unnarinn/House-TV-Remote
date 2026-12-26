@@ -141,7 +141,7 @@ private val Dark =
                 button = Color(0xff1a1b1d),
                 icon = Color(0xffcdd0d6),
                 power = Color(0xfff45a56),
-                homeLight = Color(0x1acdd0d6),
+                homeLight = Color(0x14cdd0d6),
                 logo = 1f,
             ),
         notConnected =
