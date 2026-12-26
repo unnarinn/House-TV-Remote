@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    // Never change this: phones would see a different app, and Play would refuse the update.
     namespace = "app.houseremote"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
 
     defaultConfig {
+        // Never change this: phones would see a different app, and Play would refuse the update.
         applicationId = "app.houseremote"
         minSdk = 29
         targetSdk = 36

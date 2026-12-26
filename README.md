@@ -1,7 +1,7 @@
 # House TV Remote
 
-A phone remote for Google TV, NVIDIA Shield and more. You pair each TV once. After that, all of them are connected when the
-app opens, so you can flip between them without waiting.
+A phone remote for Google TV, NVIDIA Shield, Android TV and more. You pair each TV once. After that, all of them are
+connected when the app opens, so you can flip between them without waiting.
 
 No ads. For Android 10 and newer.
 
@@ -23,7 +23,7 @@ No ads. For Android 10 and newer.
   </tr>
   <tr>
     <td valign="top"><b>Favorites bar</b><br>Two to five apps or keys on the remote itself.</td>
-    <td valign="top"><b>Apps</b><br>Open an app on the TV from a list on the phone, or find it in Google Play.</td>
+    <td valign="top"><b>Apps</b><br>Open an app on the TV from a list on the phone, or find it in Google Play. On a Google TV, many apps open at their page in the TV's Play Store.</td>
     <td valign="top"><b>Side by side</b><br>Hold the name to see all your remotes and change them.</td>
   </tr>
   <tr>
@@ -63,6 +63,15 @@ cd House-TV-Remote/android
 ```
 
 On Windows, use `.\gradlew.bat installDebug`.
+
+## Credits
+
+These projects worked out how the TVs talk to a remote, or wrote it down:
+[androidtvremote2](https://github.com/tronikos/androidtvremote2),
+[androidtv-remote](https://github.com/louis49/androidtv-remote),
+[Unfolded Circle](https://github.com/unfoldedcircle/integration-androidtv),
+[Libremote](https://github.com/sonalder-darlene/libremote-android-tv) and, for the Shield's list of apps,
+[shrmt](https://github.com/bnema/shrmt).
 
 ---
 

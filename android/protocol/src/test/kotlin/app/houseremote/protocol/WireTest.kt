@@ -290,7 +290,7 @@ class WireTest {
         until { !tv.takesText }
     }
 
-    /** On the TCL over the Shield's picture, 2026-12-24. */
+    /** What a TCL says while it shows an HDMI input. */
     @Test
     fun `the app on the screen is named, also when it has no text field`() = runBlocking {
         tv.field = FieldReport(Editor(app = "com.tcl.tv"))
@@ -308,7 +308,7 @@ class WireTest {
         assertEquals(listOf("com.tcl.tv"), apps)
     }
 
-    /** The first is what the owner's TCL says, and other TCLs with the same addresses. */
+    /** The first is the hardware of TCLs whose addresses are known. */
     @Test
     fun `an HDMI input is opened by its address only on the TV that it was tried on`() = runBlocking {
         for ((hardware, isKnown) in listOf("G08_4K_GB/G08/Smart TV Pro" to true, "G10/G10/Smart TV Pro" to false)) {
@@ -325,7 +325,7 @@ class WireTest {
         }
     }
 
-    /** The owner's TCL opens YouTube only by the first, 2026-12-26. */
+    /** YouTube has a link in [appLinks], and Kodi has none. */
     @Test
     fun `an app is opened by a link of its own, or by its page in the TV's Play Store`() = runBlocking {
         val phone = open(pairedPhone())
