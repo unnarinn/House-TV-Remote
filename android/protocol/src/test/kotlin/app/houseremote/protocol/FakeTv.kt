@@ -191,6 +191,8 @@ class FakeTv(private val pingMs: Long, private val identity: Identity = Identity
                     message.configure != null -> send(FromTv(features_ready = FeaturesReady()))
                     message.set_active != null -> {
                         val isFirst = active == 0
+                        if (!isFirst && message.set_active.features and active.inv() and 32 != 0)
+                            send(FromTv(power = Power(screenOn)))
                         active = message.set_active.features
                         listens = active and 24 == 24
                         val takesText = active and 4 != 0

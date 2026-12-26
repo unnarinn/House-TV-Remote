@@ -180,7 +180,17 @@ class TvConnection(
     private val quiet = Timer { suspect() }
     private val dead = Timer { drop() }
     private val trouble = Timer { showTrouble() }
-    private val volumeRepeat = Timer { repeatVolumeDown() }
+    private val volumePace = Timer {
+        isStepDue = true
+        goOnWithVolume()
+    }
+
+    /** The volume key that is held. */
+    private var heldVolume: Int? = null
+    private var isStepDue = false
+
+    /** Whether the TV has said nothing yet about being on since the last step up. */
+    private var awaitsAnswer = false
 
     init {
         scope.launch { for (event in events) event() }
@@ -227,7 +237,7 @@ class TvConnection(
 
     /** Nothing goes on by itself on a TV that is not in the user's hand. */
     private fun letGo() {
-        volumeRepeat.stop()
+        letVolumeGo()
         forget(Once.Voice)
         stopVoice()
     }
@@ -294,24 +304,45 @@ class TvConnection(
 
     /**
      * Volume is sent as single steps, never as "down" and "up". Between those two the TV repeats the key by itself, and
-     * if the phone vanishes from the Wi-Fi in between, the TV reaches full volume within a second. Volume up is one
-     * step for each press, however long it is held. Volume down goes on until it is let go.
+     * if the phone vanishes from the Wi-Fi in between, the TV reaches full volume within a second. A held key goes on
+     * step by step until it is let go.
      */
     private fun volume(keyCode: Int, press: Press) {
-        volumeRepeat.stop()
-        when {
-            press == Press.Tap -> volumeStep(keyCode)
-            press == Press.Down && keyCode == VOLUME_DOWN_KEY -> repeatVolumeDown()
+        letVolumeGo()
+        when (press) {
+            Press.Tap -> volumeStep(keyCode)
+            Press.Down -> {
+                heldVolume = keyCode
+                isStepDue = true
+                goOnWithVolume()
+            }
+            Press.Up -> {}
         }
     }
 
-    private fun repeatVolumeDown() {
-        volumeStep(VOLUME_DOWN_KEY)
-        volumeRepeat.start(VOLUME_STEP_MS)
+    /**
+     * Louder waits until the TV has answered the step before. What is sent while the Wi-Fi stalls arrives all at once
+     * when it is back, and so that is never more than one step.
+     */
+    private fun goOnWithVolume() {
+        val keyCode = heldVolume ?: return
+        val louder = keyCode == VOLUME_UP_KEY
+        if (!isStepDue || (louder && awaitsAnswer)) return
+        isStepDue = false
+        val isSent = volumeStep(keyCode)
+        if (isSent || !louder) volumePace.start(VOLUME_STEP_MS) else letVolumeGo()
     }
 
-    /** Louder is only ever sent at once and to a TV that is on, so that it can never come as a surprise. */
-    private fun volumeStep(keyCode: Int) {
+    private fun letVolumeGo() {
+        volumePace.stop()
+        heldVolume = null
+    }
+
+    /**
+     * True when it was sent. Louder is only ever sent at once and to a TV that is on, so that it can never come as a
+     * surprise.
+     */
+    private fun volumeStep(keyCode: Int): Boolean {
         val louder = keyCode == VOLUME_UP_KEY
         val canSend = phase == Phase.Ready && (!louder || screenOn == true)
         lastStep.value = if (canSend) VolumeStep(louder) else null
@@ -320,6 +351,11 @@ class TvConnection(
             louder -> hurry()
             else -> hold { volumeStep(keyCode) }
         }
+        if (canSend && louder) {
+            link?.askWhetherOn()
+            awaitsAnswer = true
+        }
+        return canSend
     }
 
     /** Makes the TV listen, or stop listening. It also stops by itself when it has heard a sentence. */
@@ -531,6 +567,7 @@ class TvConnection(
         rejections = 0
         screenOn = fresh.screenOn
         loudness.value = fresh.volume
+        awaitsAnswer = false
         if (ownModel.value == null) log("is a ${fresh.model}")
         ownModel.value = fresh.model
         dead.stop()
@@ -604,6 +641,8 @@ class TvConnection(
         if (power != null) {
             screenOn = power
             publish()
+            awaitsAnswer = false
+            goOnWithVolume()
         }
         if (phase == Phase.Suspect) {
             cancelAttempt()
@@ -690,7 +729,7 @@ class TvConnection(
         log("$phase -> $next, attempt $attempt")
         phase = next
         if (next != Phase.Ready) {
-            volumeRepeat.stop()
+            letVolumeGo()
             stopVoice()
         }
         when (next) {

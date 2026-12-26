@@ -121,6 +121,9 @@ interface Link {
     /** Opens the page of the app [id] in the TV's Play Store. */
     fun openAppPage(id: String)
 
+    /** Makes the TV say whether it is on, which also shows that everything sent before this has arrived. */
+    fun askWhetherOn()
+
     fun close()
 }
 
@@ -203,6 +206,12 @@ private constructor(
     }
 
     override fun setTyping(on: Boolean) = activate(TYPING, on)
+
+    /** A TV says it each time that this is turned on. A ping from a phone makes it hang up. */
+    override fun askWhetherOn() {
+        activate(POWER, on = false)
+        activate(POWER, on = true)
+    }
 
     private fun activate(parts: Int, on: Boolean) {
         active = if (on) active or (features and parts) else active and parts.inv()

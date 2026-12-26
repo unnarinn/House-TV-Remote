@@ -205,6 +205,26 @@ class WireTest {
         assertEquals(listOf(Volume(level = 4, max = 15, muted = false)), heard)
     }
 
+    /** The TV must have the key by the time it answers, because that answer lets the next step up go. */
+    @Test
+    fun `a TV that is asked whether it is on answers after the key before, every time`() = runBlocking {
+        val link = open(pairedPhone())
+        val keysByAnswer = CopyOnWriteArrayList<Int>()
+        link.listen(
+            object : Ears() {
+                override fun heard(screenOn: Boolean?, volume: Volume?) {
+                    if (screenOn == true) keysByAnswer += tv.keys.size
+                }
+            },
+        )
+        for (step in 1..2) {
+            link.send(24, Press.Tap)
+            link.askWhetherOn()
+            until { keysByAnswer.size == step }
+        }
+        assertEquals(listOf(1, 2), keysByAnswer)
+    }
+
     @Test
     fun `a level from a TV that does not know it is not believed`() = runBlocking {
         tv.volume = VolumeState(control = 1, max = 100, level = 40)

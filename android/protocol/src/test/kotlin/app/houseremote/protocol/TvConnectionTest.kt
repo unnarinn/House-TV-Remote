@@ -76,6 +76,9 @@ private class FakeLink(
         opened += "page of $id"
     }
 
+    /** The test answers. */
+    override fun askWhetherOn() = Unit
+
     override fun close() {
         isClosed = true
     }
@@ -506,12 +509,41 @@ class TvConnectionTest {
     private fun TvConnection.holdKey(keyCode: Int) = repeat(50) { volumeButton(keyCode, repeat = it) }
 
     @Test
-    fun `volume up is one step however long it is held`() = runTest {
+    fun `volume up held goes on until it is let go, and each step waits for the TV's answer to the one before`() =
+        runTest {
+            val tv = start()
+            val link = ready()
+            fun answered() {
+                link.tv.heard(screenOn = true, volume = null)
+                runCurrent()
+            }
+            tv.holdKey(LOUDER)
+            wait(2_000)
+            assertEquals("while the TV is silent", 1, link.sent.size)
+            answered()
+            assertEquals("the answer comes late", 2, link.sent.size)
+            answered()
+            wait(249)
+            assertEquals("the answer comes at once", 2, link.sent.size)
+            wait(1)
+            assertEquals(3, link.sent.size)
+            tv.press(LOUDER, Press.Up)
+            answered()
+            wait(2_000)
+            assertEquals(List(3) { LOUDER to Press.Tap }, link.sent)
+        }
+
+    @Test
+    fun `volume up held stops when the TV goes off, and does not go on when it is back`() = runTest {
         val tv = start()
         val link = ready()
         tv.holdKey(LOUDER)
-        wait(5_000)
-        assertEquals(listOf(LOUDER to Press.Tap), link.sent)
+        runCurrent()
+        for (on in listOf(false, true)) {
+            link.tv.heard(on, volume = null)
+            wait(1_000)
+        }
+        assertEquals(1, link.sent.size)
     }
 
     @Test

@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
         remotes.hide()
     }
 
-    /** The phone's volume buttons change the TV's volume. Held, only volume down goes on. */
+    /** The phone's volume buttons change the TV's volume. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val tv = tvForVolume(keyCode) ?: return super.onKeyDown(keyCode, event)
         volumeTouches++
