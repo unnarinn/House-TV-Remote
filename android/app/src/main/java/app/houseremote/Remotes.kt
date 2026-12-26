@@ -65,9 +65,13 @@ class Tv(saved: SavedTv, val connection: TvConnection, @Volatile var host: Strin
     /** This TV as one that can be paired with. */
     fun toPair() = FoundTv(name, host, saved.id)
 
-    /** Only the TV itself says it, so this waits a moment for one that is not connected yet. Null if it stays away. */
+    /** False also while it has not been connected yet, because only the TV itself says it. */
+    val saysShield
+        get() = connection.model.value.orEmpty().startsWith(SHIELD)
+
+    /** Waits a moment for a TV that is not connected yet. Null if it stays away. */
     suspend fun isShield() =
-        withTimeoutOrNull(WAIT_FOR_TV_MS) { connection.model.filterNotNull().first().startsWith("SHIELD") }
+        withTimeoutOrNull(WAIT_FOR_TV_MS) { connection.model.filterNotNull().first().startsWith(SHIELD) }
 
     /** Tries to reach it now, for a moment. True once it can be reached. */
     suspend fun comesBack(): Boolean {
@@ -169,6 +173,9 @@ private const val ANSWER_MS = 4_000L
 
 /** A Shield takes its code no longer than this. */
 private const val SHIELD_CODE_MS = 60_000L
+
+/** How the model of every Shield starts. */
+private const val SHIELD = "SHIELD"
 
 /**
  * A TV that has not shown up by now is probably not there. A Shield was missing from a search of 9 seconds, not of 20.
@@ -407,7 +414,7 @@ class Remotes(private val context: Context) {
     /** A [touch] of the spot number [index] on [tv]'s remote. */
     fun touchSpot(tv: Tv, index: Int, touch: Press) {
         when (val rest = hand.touch(tv.saved.spots[index], tvList.value, touch)) {
-            is Rest.Open -> open(rest.app, rest.tv)
+            is Rest.Open -> open(rest.id, rest.tv)
             is Rest.Reach ->
                 scope.launch(Dispatchers.Main) {
                     val isBack = rest.tv.comesBack()
@@ -422,13 +429,13 @@ class Remotes(private val context: Context) {
         }
     }
 
-    private fun open(app: TvApp, tv: Tv) {
+    private fun open(id: String, tv: Tv) {
         pairing?.cancel()
         pairing =
             scope.launch(Dispatchers.IO) {
                 val known = saved.apps(tv.saved)
                 val isShield = known != null || (tv.isShield() ?: return@launch)
-                start(app, Panel.Apps(tv, known?.apps.orEmpty(), known?.pass), isShield)
+                start(id, Panel.Apps(tv, known?.apps.orEmpty(), known?.pass), isShield)
             }
     }
 
@@ -540,14 +547,14 @@ class Remotes(private val context: Context) {
         }
         hand.opensMore()
         closePanel()
-        pairing = scope.launch(Dispatchers.IO) { start(app, panel, isShield = panel.pass != null) }
+        pairing = scope.launch(Dispatchers.IO) { start(app.id, panel, isShield = panel.pass != null) }
     }
 
-    /** Opens [app] on the TV of [panel]. */
-    private suspend fun start(app: TvApp, panel: Panel.Apps, isShield: Boolean) {
-        if (!isShield) return panel.tv.connection.openApp(app.id)
+    /** Opens the app with the package name [id] on the TV of [panel]. */
+    private suspend fun start(id: String, panel: Panel.Apps, isShield: Boolean) {
+        if (!isShield) return panel.tv.connection.openApp(id)
         onShield(panel) {
-            start(app.id)
+            start(id)
             onCode { null }
         }
     }

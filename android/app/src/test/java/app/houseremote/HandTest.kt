@@ -23,12 +23,11 @@ private const val INPUT_BAR = "com.tcl.suspension"
 private const val NETFLIX = "com.netflix.ninja"
 
 /** An open connection to a TV that is on. It only keeps the keys. */
-private class FakeLink : Link {
+private class FakeLink(override val model: String) : Link {
     val sent = mutableListOf<Pair<Int, Press>>()
     var canOpen = true
     lateinit var tv: LinkListener
 
-    override val model = ""
     override val screenOn = true
     override val volume: Volume? = null
     override val canListen = false
@@ -62,8 +61,8 @@ private class FakeLink : Link {
 @OptIn(ExperimentalCoroutinesApi::class)
 class HandTest {
 
-    private val shieldLink = FakeLink()
-    private val googleLink = FakeLink()
+    private val shieldLink = FakeLink("SHIELD Android TV")
+    private val googleLink = FakeLink("Smart TV Pro")
     private lateinit var shield: Tv
     private lateinit var google: Tv
     private lateinit var hand: Hand
@@ -124,13 +123,23 @@ class HandTest {
         val app = TvApp(NETFLIX, "Netflix")
         val spot = Spot(OwnKey("shield", Code.MUTE), long = OwnKey("google", Code.APP, app))
         val opened = listOf(Press.Down, Press.Up).map { hand.touch(spot, listOf(shield, google), it) }
-        assertEquals(listOf(Rest.Open(google, app), null), opened)
+        assertEquals(listOf(Rest.Open(google, NETFLIX), null), opened)
         assertSame(google, hand.tv.value)
         googleShows(SHIELD_PICTURE, NETFLIX)
         assertSame(google, hand.tv.value)
         googleShows(SHIELD_PICTURE)
         assertSame(shield, hand.tv.value)
         assertEquals(emptyList<Any>(), shieldLink.sent + googleLink.sent)
+    }
+
+    @Test
+    fun `the settings of a Shield open as an app, once for a tap and once when held`() = test {
+        val spot = Spot(OwnKey("shield", Code.SETTINGS))
+        val opened = listOf(Press.Tap, Press.Down, Press.Up).map { hand.touch(spot, listOf(shield, google), it) }
+        runCurrent()
+        val settings = Rest.Open(shield, "com.android.tv.settings")
+        assertEquals(listOf(settings, settings, null), opened)
+        assertEquals(emptyList<Any>(), shieldLink.sent)
     }
 
     @Test

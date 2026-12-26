@@ -1,7 +1,6 @@
 package app.houseremote
 
 import app.houseremote.protocol.Press
-import app.houseremote.protocol.TvApp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,10 +8,13 @@ import kotlinx.coroutines.flow.asStateFlow
 /** What opens something to move around in, so that the arrows are wanted on the TV that gets one. */
 private val OPENING = setOf(Code.APP, Code.HOME, Code.MENU, Code.GUIDE, Code.SETTINGS, Code.INPUT, Code.ALL_APPS)
 
+/** A Shield ignores the key for its settings, but opens them as an app, also over a video that goes on. */
+private const val SHIELD_SETTINGS = "com.android.tv.settings"
+
 /** What a touch of a spot has left to do. */
 sealed interface Rest {
-    /** The [app] is to be opened on [tv]. */
-    data class Open(val tv: Tv, val app: TvApp) : Rest
+    /** The app with the package name [id] is to be opened on [tv]. */
+    data class Open(val tv: Tv, val id: String) : Rest
 
     /** The remote would flip to [tv], which cannot be reached. Nothing was done, and [press] was not sent. */
     data class Reach(val tv: Tv, val press: Press) : Rest
@@ -74,13 +76,15 @@ class Hand(first: Tv?, private val onLast: () -> Unit) {
         val tv = tvs.of(key) ?: return null
         val flips = key.code in OPENING && tv !== chosen.value
         if (flips && press != Press.Up && !tv.connection.status.value.isReached) return Rest.Reach(tv, press)
-        if (key.app == null) {
+        val app = key.app?.id ?: SHIELD_SETTINGS.takeIf { key.code == Code.SETTINGS && tv.saysShield }
+        if (app == null) {
             press(tv, key.code, press)
             return null
         }
+        if (press == Press.Up) return null // it opened when the finger landed or had been down for long enough
         opensMore()
         flipTo(tv)
-        return Rest.Open(tv, key.app)
+        return Rest.Open(tv, app)
     }
 
     /**
