@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.paint
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -189,6 +191,7 @@ private class KeyShape(private val rest: Dp, private val pressed: Dp, private va
  * A button. Pressed, its corners tighten and what is in it shrinks a little. A [round] one stays round and shrinks as a
  * whole. [line] is the colour of a thin line inside its edge, and [light] that of a soft light in the middle, which
  * goes out while it is pressed. [held] is the colour that spreads from the finger while a key with [Hold.Open] is held.
+ * [over] draws on top of the button, also outside its edge, and is told the shape it has at that moment.
  */
 @Composable
 fun Key(
@@ -203,6 +206,7 @@ fun Key(
     light: Color = Color.Transparent,
     hold: Hold = Hold.No,
     held: Color = Color.Transparent,
+    over: (DrawScope.(RoundRect) -> Unit)? = null,
     onPressed: (Boolean) -> Unit = {},
     onKey: (Press) -> Unit,
     /** Is told whether the button is pressed. */
@@ -222,6 +226,14 @@ fun Key(
     val shapeNow = { KeyShape(corner, if (round) corner else pressedCorner, press.value) }
     Box(
         modifier
+            .then(
+                if (over == null) Modifier
+                else
+                    Modifier.drawWithContent {
+                        drawContent()
+                        over(shapeNow().createOutline(size, layoutDirection, this).roundRect)
+                    },
+            )
             .graphicsLayer {
                 shape = shapeNow()
                 clip = true

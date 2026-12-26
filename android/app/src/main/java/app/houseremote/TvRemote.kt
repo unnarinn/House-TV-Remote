@@ -48,8 +48,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -350,6 +348,7 @@ private fun Remote(
         val typing = animateFloatAsState(if (hasField) 1f else 0f, tween(400, easing = Settle), label = "typing")
         val bars = bars
         val barsAndKeyboard = WindowInsets.safeDrawing
+        val eclipse = eclipse(voice)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 // In a small part of a split screen there may be no room at all.
@@ -364,7 +363,7 @@ private fun Remote(
                     translationY = min(room / 2 - above - size / 2, 0.dp).toPx() * typing.value
                 }
                 Box(reach.align(Alignment.TopCenter).padding(top = above).then(makesRoom)) {
-                    Dial(size, greys, circle, voice, breath, actions.onKey)
+                    Dial(size, greys, circle, eclipse, breath, actions.onKey)
                 }
                 val middle = above + size / 2
                 // The name on a card comes down further than on the remote, and Back and Voice are lower than Home.
@@ -375,7 +374,7 @@ private fun Remote(
                 }
             }
             Box(reach.graphicsLayer { alpha = 1 - typing.value }) {
-                Keys(keys, greys, breath, voice, actions)
+                Keys(keys, greys, breath, voice, eclipse, actions)
                 // Out of sight, the keys get no touches.
                 if (hasField) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures {} })
             }
@@ -388,6 +387,7 @@ private fun Keys(
     greys: Greys,
     breath: Modifier,
     voice: Voice?,
+    eclipse: Eclipse,
     actions: RemoteActions,
 ) {
     @Composable
@@ -425,33 +425,12 @@ private fun Keys(
                 actions.onKey(Code.HOME, it)
             }
             // Works as the finger lands, so that it can be tapped or held while talking.
-            VoiceKey(side, greys, voice, actions.onVoice)
+            VoiceKey(side, greys, voice, eclipse, actions.onVoice)
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sizes.keyGap)) {
             val low = place(1f, Sizes.lowKey)
             IconKey(R.drawable.keyboard, Sizes.lowIcon, stringResource(R.string.keyboard), low) { actions.onKeyboard() }
             IconKey(R.drawable.apps, Sizes.lowIcon, stringResource(R.string.apps), low) { actions.onApps() }
         }
-    }
-}
-
-/** While the TV listens it has the selector's colours. */
-@Composable
-private fun VoiceKey(modifier: Modifier, greys: Greys, voice: Voice?, onVoice: () -> Unit) {
-    val on by animateFloatAsState(if (voice != null) 1f else 0f, tween(300), label = "voice")
-    var last by remember { mutableStateOf(voice) }
-    if (voice != null) last = voice // the colours it fades from
-    val surface = last?.run { lerp(greys.button, color.fill, lit * on) } ?: greys.button
-    val line = last?.run { lerp(color.line, color.fill, lit).copy(alpha = on) } ?: Color.Transparent
-    val icon = last?.run { lerp(greys.icon, lerp(color.muted, color.onFill, lit), on) } ?: greys.icon
-    Key(
-        stringResource(R.string.voice),
-        modifier.semantics { selected = voice != null },
-        surface,
-        line = { line },
-        hold = Hold.Repeat,
-        onKey = { if (it == Press.Tap) onVoice() },
-    ) { pressed ->
-        Icon(R.drawable.voice, Sizes.backIcon, if (pressed && voice == null) LocalLook.current.ink else icon)
     }
 }

@@ -58,7 +58,7 @@ class Shade(private val lightness: Float, private val chroma: Float) {
 /**
  * One TV's colour. [fill] and [onFill] are the selector's while connected, [line] and [muted] while not. [held] spreads
  * from the finger while the selector is held, and [edge] goes round the TV's card. [glow] and [rim] are the light
- * behind Select while the TV listens.
+ * behind Select and the line round Voice while the TV listens.
  */
 class TvColor(
     val plain: Color,
@@ -282,6 +282,11 @@ object Sizes {
     val line = 1.5.dp
     val light = 12.dp
     val lightInwards = 4.dp
+
+    /** The line that runs round Voice, what it is thicker by where its ends meet, and how far its light reaches. */
+    val run = 2.dp
+    val runMore = 1.dp
+    val runLight = 9.dp
 
     /** Room on each side of the TV's name, as wide as the arrow needs. */
     val besideName = 47.dp

@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.util.lerp
 import kotlin.math.cos
@@ -35,9 +36,6 @@ private const val STILL = .35f
 
 /** How much of the light is left on a TV that is off. */
 private const val MUTED = .35f
-
-/** Where the Voice key is, seen from the middle of Select. */
-private val TowardsVoice = Offset(.4f, .92f)
 
 /** One of the lights behind Select. It goes round by [speed], from [start], and reaches out by its share [reach]. */
 private class Lamp(val speed: Float, val start: Float, val reach: Float)
@@ -56,10 +54,11 @@ class Voice(val color: TvColor, val lit: Float, val loudness: () -> Float)
 
 /**
  * While the TV listens, Select goes dark and the voice is the light behind it. [cover] is how much of Select is dark,
- * from 0 to 1.
+ * and [bars] how far the mic on the Voice key has turned into bars, both from 0 to 1.
  */
-class Eclipse(cover: State<Float>) {
+class Eclipse(cover: State<Float>, bars: State<Float>) {
     val cover by cover
+    val bars by bars
     var voice by mutableStateOf<Voice?>(null)
 
     /** How strong the light is, from 0 to 1. */
@@ -71,15 +70,20 @@ class Eclipse(cover: State<Float>) {
 @Composable
 fun eclipse(voice: Voice?): Eclipse {
     val current by rememberUpdatedState(voice)
+    val aim = if (voice != null) 1f else 0f
+    val leaving = tween<Float>(190, easing = EaseOutCubic)
+    val bars =
+        animateFloatAsState(aim, if (voice != null) tween(230, easing = EaseOutCubic) else leaving, label = "bars")
+    // Select waits for the line round the Voice key.
     val cover =
         animateFloatAsState(
-            if (voice != null) 1f else 0f,
-            tween(if (voice != null) 500 else 400, easing = EaseOutCubic),
-            label = "eclipse",
+            aim,
+            if (voice != null) tween(230, delayMillis = 140, easing = EaseOutCubic) else leaving,
+            label = "cover",
         )
-    val eclipse = remember { Eclipse(cover) }
+    val eclipse = remember { Eclipse(cover, bars) }
     if (voice != null) eclipse.voice = voice // the colour it goes away in
-    val isSeen by remember { derivedStateOf { eclipse.cover > 0f } }
+    val isSeen by remember { derivedStateOf { eclipse.bars > 0f || eclipse.cover > 0f } }
     if (isSeen) {
         LaunchedEffect(Unit) {
             if (!ValueAnimator.areAnimatorsEnabled()) {
@@ -104,7 +108,8 @@ fun eclipse(voice: Voice?): Eclipse {
 
 private fun Color.part(part: Float) = copy(alpha = part)
 
-private val Voice.strength
+/** How much of the light is left. */
+val Voice.strength
     get() = lerp(MUTED, 1f, lit)
 
 /** The light that falls on the D-pad. */
@@ -136,13 +141,13 @@ fun DrawScope.drawRim(eclipse: Eclipse) {
     }
 }
 
-/** Select itself. The [dark] comes from the side of the Voice key and goes back there. */
+/** Select itself. The [dark] closes from its edge inwards, and opens again the same way. */
 fun DrawScope.drawShade(eclipse: Eclipse, dark: Color) {
     val voice = eclipse.voice ?: return
     if (eclipse.cover == 0f) return
     val radius = size.minDimension / 2
-    val from = size.center + TowardsVoice * radius
-    val reach = 2.3f * radius * eclipse.cover
+    val ring = Stroke(radius * eclipse.cover)
+    val middle = radius * (1 - eclipse.cover / 2)
     val edge =
         Brush.radialGradient(
             .62f to voice.color.plain.part(0f),
@@ -150,6 +155,6 @@ fun DrawScope.drawShade(eclipse: Eclipse, dark: Color) {
             center = size.center,
             radius = radius,
         )
-    drawCircle(dark, reach, from)
-    drawCircle(edge, reach, from)
+    drawCircle(dark, middle, style = ring)
+    drawCircle(edge, middle, style = ring)
 }

@@ -45,21 +45,20 @@ private const val LEAN = 7f
 private const val EYE = 2.6f / 72
 
 /**
- * [circle] is the colour of the circle that goes round Select while reconnecting, and nothing otherwise. [voice] is
- * null while the TV does not listen.
+ * [circle] is the colour of the circle that goes round Select while reconnecting, and nothing otherwise. [eclipse] is
+ * what Select does while the TV listens.
  */
 @Composable
 fun Dial(
     size: Dp,
     greys: Greys,
     circle: Color?,
-    voice: Voice?,
+    eclipse: Eclipse,
     modifier: Modifier = Modifier,
     onKey: (Int, Press) -> Unit,
 ) {
     val look = LocalLook.current
     val unit = size / DialParts.WIDTH
-    val eclipse = eclipse(voice)
     var pressed by remember { mutableStateOf<Alignment?>(null) }
     val towards =
         when (pressed) {
