@@ -36,8 +36,9 @@ class OwnKeysTest {
     }
 
     @Test
-    fun `an app waits for the finger to lift, and volume does not`() {
+    fun `an app and Keyboard wait for the finger to lift, and volume does not`() {
         assertEquals(Hold.No, Spot(netflix).hold)
+        assertEquals(Hold.No, keyboard.hold)
         assertEquals(Hold.Repeat, Spot(OwnKey("tv", Code.LOUDER)).hold)
         assertEquals(Hold.Repeat, Spot(OwnKey("tv", Code.QUIETER)).hold)
     }
@@ -61,10 +62,42 @@ class OwnKeysTest {
     fun `the keys for a TV that was reset are for it again, also those on its own remote`() = runTest {
         val shield = tv("shield", Spot(input, settings), Spot(netflix))
         val reset = tv("tv", Spot(input, settings))
+        reset.saved = reset.saved.copy(favorites = Favorites().with(netflix, 1))
         val new = tv("new", *reset.saved.spots.toTypedArray())
+        new.saved = new.saved.copy(favorites = reset.saved.favorites)
         assertEquals(listOf(shield, new), listOf(shield, reset).with(new, inPlaceOf = reset))
         assertEquals(listOf(Spot(input.copy(tv = "new"), settings), Spot(netflix.copy(tv = "new"))), shield.saved.spots)
         assertEquals(listOf(Spot(input.copy(tv = "new"), settings)), new.saved.spots)
+        assertEquals(Favorites().with(netflix.copy(tv = "new"), 1), new.saved.favorites)
+    }
+
+    private val keyboard = Spot(OwnKey("tv", Code.KEYBOARD))
+    private val apps = Spot(OwnKey("tv", Code.APPS))
+
+    private fun saved(vararg spots: Spot) = SavedTv("tv", "tv", "", null, 0, spots = spots.toList())
+
+    @Test
+    fun `Keyboard and Apps take the empty spots under the D-pad, and leave them with the favorites bar`() {
+        val before = saved(Spot(input), Spot(), Spot(), Spot())
+        val with = before.withBar(replaces = false)
+        assertEquals(listOf(Spot(input), Spot(), keyboard, apps), with.spots)
+        assertEquals(before.spots, with.withoutBar().spots)
+    }
+
+    /** One that has only a key for a long press looks filled too, and would lose that. */
+    @Test
+    fun `Keyboard and Apps replace a key only when they may`() {
+        val before = saved(Spot(), Spot(), Spot(long = settings), Spot())
+        assertEquals(listOf(Code.KEYBOARD to Spot(long = settings)), before.replaced)
+        assertEquals(listOf(Spot(), Spot(), Spot(long = settings), apps), before.withBar(replaces = false).spots)
+        assertEquals(listOf(Spot(), Spot(), keyboard, apps), before.withBar(replaces = true).spots)
+    }
+
+    @Test
+    fun `a favorite that is put somewhere else changes places`() {
+        val bar = Favorites().with(netflix, 0).with(input, 1)
+        assertEquals(listOf(input, netflix, null, null, null), bar.with(netflix, 1).keys)
+        assertEquals(listOf(null, input, netflix, null, null), bar.with(netflix, 2).keys)
     }
 
     /** A code that is missing or there twice would be hard to see among so many. */

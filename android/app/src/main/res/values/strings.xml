@@ -59,6 +59,26 @@
     <string name="custom">Custom</string>
     <!-- Stands before the name of the TV that a key is for. -->
     <string name="controls">Controls</string>
+    <!-- The bar with favorite apps and keys on a remote: its settings, and the list to fill a place on it from. -->
+    <string name="favorites_bar">Favorites bar</string>
+    <string name="show_favorites_bar">Show favorites bar</string>
+    <string name="bar_bottom">Bottom</string>
+    <string name="bar_above_home">Above Home</string>
+    <string name="bar_above_dial">Above D-pad</string>
+    <!-- Above the keys in that list, which stand under the apps. -->
+    <string name="keys">Keys</string>
+    <!-- Under the best known apps in a list of them: shows the others too, and leads to Google Play's own search. -->
+    <string name="all_apps">All apps</string>
+    <string name="search_google_play">Search Google Play</string>
+    <!-- The question whether Keyboard and Apps go to spots that have other keys. %1$s is "Keyboard", "Apps" or both. -->
+    <string name="move">Move %1$s?</string>
+    <!-- The same for one and for two. %1$s is the keys that they would replace, such as "HDMI 1 and Subtitles". -->
+    <string name="it_would_replace">The favorites bar takes its place. Under the D-pad it would replace %1$s.</string>
+    <string name="they_would_replace">The favorites bar takes their place. Under the D-pad they would replace %1$s.</string>
+    <string name="do_not_move">Don\'t move</string>
+    <string name="do_move">Move</string>
+    <!-- Between the last two names of a list. -->
+    <string name="and">%1$s and %2$s</string>
     <string name="close">Close</string>
     <!-- Read aloud, in the order of TvHues. -->
     <string-array name="colours">

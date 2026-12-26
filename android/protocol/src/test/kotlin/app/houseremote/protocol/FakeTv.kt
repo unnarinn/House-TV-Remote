@@ -91,6 +91,7 @@ class FakeTv(private val pingMs: Long, private val identity: Identity = Identity
     /** Whether the phone that spoke last can be listened to. */
     @Volatile var listens = false
     @Volatile var refusesVoice = false
+    @Volatile var refusesLinks = false
 
     @Volatile var code: String? = null
     @Volatile var screenOn = true
@@ -222,7 +223,10 @@ class FakeTv(private val pingMs: Long, private val identity: Identity = Identity
                         send(FromTv(voice_end = message.voice_end))
                     }
                     message.text_edit != null -> edits += message.text_edit
-                    message.open_link != null -> links += message.open_link
+                    message.open_link != null -> {
+                        links += message.open_link
+                        if (refusesLinks) return send(FromTv(error = TvError(7, message)))
+                    }
                     message.ping_response != null -> pongs += message.ping_response.sequence
                     message.key != null && active and 2 != 0 -> {
                         keys += message.key.key_code to message.key.direction

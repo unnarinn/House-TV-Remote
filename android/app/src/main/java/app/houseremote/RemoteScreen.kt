@@ -39,13 +39,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -65,8 +65,10 @@ import kotlinx.coroutines.delay
 
 /** Android's key codes, which the TV uses too. */
 object Code {
-    /** Not a key: an app. */
+    /** Not keys: an app, and what opens the phone's keyboard and the apps on the phone. Never sent to a TV. */
     const val APP = 0
+    const val KEYBOARD = -1
+    const val APPS = -2
     const val HOME = 3
     const val BACK = 4
     const val UP = 19
@@ -109,17 +111,18 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
         if (panel != null) remotes.closePanel() else connection?.showKeyboard(false)
     }
 
-    CompositionLocalProvider(LocalLook provides lookOfThePhone()) {
+    CompositionLocalProvider(LocalLook provides lookOfThePhone(), LocalGooglePlay provides remotes.play) {
         val look = LocalLook.current
         var held by remember { mutableStateOf(false) }
         val size by remoteSize(isZoomedOut, held)
         var sheet by remember { mutableFloatStateOf(0f) }
-        val spotEnds = remember { mutableStateListOf(*Array(SPOTS) { 0f }) }
-        val filled = panel.place
+        val cardPlaces = remember { mutableMapOf<Tv, CardPlaces>() }
+        fun placesOf(tv: Tv) = cardPlaces.getOrPut(tv, ::CardPlaces)
+        val lowest = current?.let(::placesOf)?.endFor(panel)
         val up by
             animateFloatAsState(
                 when {
-                    filled != null -> upOver(sheet, spotEnds[filled.index])
+                    lowest != null -> upOver(sheet, lowest)
                     panel is Panel.RemoteSettings -> CardParts.UP_MORE
                     else -> 0f
                 },
@@ -151,7 +154,22 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
                     hasField = field != null,
                     loudness = { remotes.loudness.value },
                     actions,
-                    SpotLook(tvs, canTouch = panel == null && field == null, onSpot = remotes::touchSpot),
+                    SpotLook(
+                        tvs,
+                        canTouch = panel == null && field == null,
+                        onSpot = { tv, index, touch ->
+                            val spot = tv.saved.spots[index]
+                            when (spot.does(touch)?.first?.code) {
+                                Code.KEYBOARD -> actions.onKeyboard()
+                                Code.APPS -> actions.onApps()
+                                else -> remotes.touch(tv, spot, touch)
+                            }
+                        },
+                        onFavorite = { tv, index, touch ->
+                            val key = tv.saved.favorites.keys[index]
+                            if (key == null) remotes.openFavorite(index) else remotes.touch(tv, Spot(key), touch)
+                        },
+                    ),
                     { headHeight = it },
                 ) { status ->
                     current?.let { tv ->
@@ -179,10 +197,17 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
                     { up },
                     { card },
                     onAppSettings = { appSettingsButton = it },
-                    onSpot = { index, end -> spotEnds[index] = end },
+                    ::placesOf,
                 )
             TypingBar(field, look.of(current?.saved).plain, connection)
-            BottomSheet(panel, look.of(current?.saved).plain, remotes) { sheet = it }
+            // The sheet lies over the cards, but the favorites bar can be touched beside it.
+            val onBeside = { point: Offset ->
+                val isAboutBar = panel is Panel.RemoteSettings || panel.place is Place.OnBar
+                val favorite = current?.takeIf { isAboutBar }?.let { placesOf(it).favoriteAt(point) }
+                if (favorite != null) remotes.openFavorite(favorite) else remotes.closePanel()
+            }
+            BottomSheet(panel, look.of(current?.saved).plain, remotes, onBeside) { sheet = it }
+            MoveQuestion((panel as? Panel.RemoteSettings)?.takeIf { it.asksToMove }?.tv, remotes)
             AppSettings(panel as? Panel.AppSettings, appSettingsButton, remotes)
         }
     }

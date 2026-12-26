@@ -4,14 +4,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
@@ -21,56 +32,118 @@ import app.houseremote.protocol.TvApp
 
 private const val IN_A_ROW = 3
 
-/** For a Google TV, which does not say what it has. The names are the same in every language. */
-val WellKnownApps =
-    listOf(
-        TvApp("com.google.android.youtube.tv", "YouTube"),
-        TvApp("com.netflix.ninja", "Netflix"),
-        TvApp("com.plexapp.android", "Plex"),
-        TvApp("com.amazon.amazonvideo.livingroom", "Prime Video"),
-        TvApp("com.spotify.tv.android", "Spotify"),
-        TvApp("com.disney.disneyplus", "Disney+"),
-        TvApp("org.xbmc.kodi", "Kodi"),
-        TvApp("tv.twitch.android.app", "Twitch"),
-        TvApp("com.nvidia.geforcenow", "GeForce NOW"),
-        TvApp("org.videolan.vlc", "VLC"),
-        TvApp("com.valvesoftware.steamlink", "Steam Link"),
-        TvApp("com.stremio.one", "Stremio"),
-    )
+/** How many of the best known apps are there before one is looked for. */
+private const val FEW_APPS = 12
+
+/** What is looked for in a list with apps. A Google TV does not say which ones it has, so its list is long. */
+class AppSearch {
+    val text = TextFieldState()
+    val sought
+        get() = text.text.trim().toString()
+
+    /** Whether all apps were asked for, and not only the best known. */
+    var wantsAll by mutableStateOf(false)
+
+    fun found(panel: Panel.Apps): List<TvApp> =
+        when {
+            sought.isNotEmpty() -> panel.apps.filter { it.name.contains(sought, ignoreCase = true) }
+            panel.isShield || wantsAll -> panel.apps
+            else -> panel.apps.take(FEW_APPS)
+        }
+}
 
 /** The apps of a TV. Touching one opens it there, or puts it in the spot that is being filled. */
 @Composable
 fun ColumnScope.AppTiles(panel: Panel.Apps, remotes: Remotes) {
-    val look = LocalLook.current
-    val color = look.of(panel.tv.saved)
-    val chosen = panel.place?.key?.takeIf { it.tv == panel.tv.saved.key }?.app
-    if (panel.failed) {
-        Words(stringResource(R.string.not_answering), Type.sheetText, look.quiet)
-        Spacer(Modifier.height(Sizes.underGrip))
+    val search = remember { AppSearch() }
+    val canSearch = !panel.isShield && panel.apps.isNotEmpty()
+    if (canSearch) {
+        Search(search.text)
+        Spacer(Modifier.height(Sizes.aboveKeys))
     }
-    Column(
-        Modifier.weight(1f, fill = false)
-            .clip(RoundedCornerShape(Sizes.tileCorner))
-            .verticalScroll(rememberScrollState()),
-        Arrangement.spacedBy(Sizes.sheetGap),
+    if (panel.failed) NotAnswering()
+    val apps = remember(panel, search.sought, search.wantsAll) { search.found(panel) }
+    TileGrid(remember(search.sought) { LazyGridState() }, Modifier.weight(1f, fill = canSearch)) {
+        appTiles(apps, panel, remotes)
+        if (canSearch) moreApps(search, panel, remotes)
+    }
+}
+
+@Composable
+fun NotAnswering() {
+    Words(stringResource(R.string.not_answering), Type.sheetText, LocalLook.current.quiet)
+    Spacer(Modifier.height(Sizes.underGrip))
+}
+
+/** Tiles in rows of three. */
+@Composable
+fun TileGrid(state: LazyGridState, modifier: Modifier, content: LazyGridScope.() -> Unit) =
+    LazyVerticalGrid(
+        GridCells.Fixed(IN_A_ROW),
+        modifier.clip(RoundedCornerShape(Sizes.tileCorner)),
+        state,
+        verticalArrangement = Arrangement.spacedBy(Sizes.sheetGap),
+        horizontalArrangement = Arrangement.spacedBy(Sizes.sheetGap),
+        content = content,
+    )
+
+/** Something as wide as the whole grid. */
+fun LazyGridScope.wholeRow(key: String, content: @Composable () -> Unit) =
+    item(key, { GridItemSpan(maxLineSpan) }, contentType = key) { content() }
+
+fun LazyGridScope.appTiles(apps: List<TvApp>, panel: Panel.Apps, remotes: Remotes) {
+    val now = panel.place?.key?.takeIf { it.tv == panel.tv.saved.key }?.app?.id
+    // With the key, a tile does not turn into another app under a finger when the list changes.
+    items(apps, { it.id }, contentType = { "app" }) { app ->
+        val color = LocalLook.current.of(panel.tv.saved)
+        AppTile(app, color.takeIf { app.id == now }) { remotes.pick(app) }
+    }
+}
+
+/** Leads from the few apps of a Google TV that are there to all of them, and to those that only Google Play knows. */
+fun LazyGridScope.moreApps(search: AppSearch, panel: Panel.Apps, remotes: Remotes) =
+    wholeRow("more") {
+        Row(horizontalArrangement = Arrangement.spacedBy(Sizes.sheetGap)) {
+            if (search.sought.isEmpty() && !search.wantsAll)
+                LeadsOn(stringResource(R.string.all_apps)) { search.wantsAll = true }
+            LeadsOn(stringResource(R.string.search_google_play)) { remotes.searchPlay(panel, search.sought) }
+        }
+    }
+
+@Composable
+private fun RowScope.LeadsOn(name: String, onPick: () -> Unit) {
+    val look = LocalLook.current
+    Key(
+        name,
+        Modifier.weight(1f).height(Sizes.search),
+        look.raised,
+        corner = Sizes.tileCorner,
+        pressedCorner = Sizes.pressedTile,
+        onKey = { onPick() },
     ) {
-        for (row in panel.apps.chunked(IN_A_ROW)) Row(horizontalArrangement = Arrangement.spacedBy(Sizes.sheetGap)) {
-            // With the key, a tile does not turn into another app under a finger when the list changes.
-            for (app in row) key(app.id) {
-                val isChosen = app.id == chosen?.id
-                Key(
-                    app.name,
-                    Modifier.weight(1f).height(Sizes.tile).semantics { selected = isChosen },
-                    if (isChosen) color.fill else look.raised,
-                    corner = Sizes.tileCorner,
-                    pressedCorner = Sizes.pressedTile,
-                    onKey = { remotes.pick(app) },
-                ) {
-                    val beside = Modifier.padding(horizontal = Sizes.besideAppName)
-                    Words(app.name, Type.appName, if (isChosen) color.onFill else look.ink, beside, lines = 2)
-                }
-            }
-            repeat(IN_A_ROW - row.size) { Spacer(Modifier.weight(1f)) }
+        Words(name, Type.choice, look.ink, lines = 2)
+    }
+}
+
+/** [chosen] is the colour of the app's TV, when the app is the one that is there now. */
+@Composable
+private fun AppTile(app: TvApp, chosen: TvColor?, onPick: () -> Unit) {
+    val look = LocalLook.current
+    Key(
+        app.name,
+        Modifier.fillMaxWidth().height(Sizes.appTile).semantics { selected = chosen != null },
+        chosen?.fill ?: look.raised,
+        corner = Sizes.tileCorner,
+        pressedCorner = Sizes.pressedTile,
+        onKey = { onPick() },
+    ) {
+        Column(
+            Modifier.padding(horizontal = Sizes.besideAppName),
+            Arrangement.spacedBy(Sizes.underAppIcon),
+            Alignment.CenterHorizontally,
+        ) {
+            AppIcon(app.id, Sizes.tileAppIcon)
+            Words(app.name, Type.tileName, chosen?.onFill ?: look.ink, lines = 2)
         }
     }
 }

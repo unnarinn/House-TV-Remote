@@ -43,6 +43,8 @@ private open class Ears : LinkListener {
 
     override fun textChanged(counter: Int, text: String, byPhone: Boolean) = Unit
 
+    override fun appRefused(id: String) = Unit
+
     override fun closed() = Unit
 }
 
@@ -303,14 +305,41 @@ class WireTest {
         }
     }
 
+    /** The owner's TCL opens YouTube only by the first, 2026-12-26. */
     @Test
-    fun `an app is opened by a link that the TV's Play Store understands`() = runBlocking {
+    fun `an app is opened by a link of its own, or by its page in the TV's Play Store`() = runBlocking {
         val phone = open(pairedPhone())
         phone.listen(Ears())
-        phone.openApp("com.stremio.one")
-        until { tv.links.isNotEmpty() }
-        val link = OpenLink("https://play.google.com/apps/launch?id=com.stremio.one", "com.android.vending", true)
-        assertEquals(link, tv.links.single())
+        phone.openApp("com.google.android.youtube.tv")
+        phone.openApp("org.xbmc.kodi")
+        until { tv.links.size == 2 }
+        val own = OpenLink("https://www.youtube.com", "com.google.android.youtube.tv", true)
+        val store = OpenLink("https://play.google.com/store/apps/details?id=org.xbmc.kodi", "com.android.vending")
+        assertEquals(listOf(own, store), tv.links)
+    }
+
+    @Test
+    fun `an app that refuses its link is named, but not the Play Store when it refuses a page`() = runBlocking {
+        tv.refusesLinks = true
+        for ((app, expected) in
+            listOf("com.plexapp.android" to listOf("com.plexapp.android", "closed"), "other" to listOf("closed"))) {
+            val phone = open(pairedPhone())
+            val heard = CopyOnWriteArrayList<String>()
+            phone.listen(
+                object : Ears() {
+                    override fun appRefused(id: String) {
+                        heard += id
+                    }
+
+                    override fun closed() {
+                        heard += "closed"
+                    }
+                },
+            )
+            phone.openApp(app)
+            until { "closed" in heard }
+            assertEquals(expected, heard)
+        }
     }
 
     @Test

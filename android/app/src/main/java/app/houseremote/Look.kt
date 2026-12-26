@@ -20,12 +20,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
  * The colours of the remote itself. [dial] is a gradient from top to bottom. [homeLight] is the middle of the light
- * behind the icon of Home.
+ * behind the icon of Home. [logo] is how much there is of the icons of apps, which have colours of their own.
  */
 class Greys(
     val dial: Pair<Color, Color>,
@@ -33,6 +34,7 @@ class Greys(
     val icon: Color,
     val power: Color,
     val homeLight: Color,
+    val logo: Float,
 )
 
 /** [part] of the way from [from] to [to]. */
@@ -43,6 +45,7 @@ fun between(from: Greys, to: Greys, part: Float) =
         lerp(from.icon, to.icon, part),
         lerp(from.power, to.power, part),
         lerp(from.homeLight, to.homeLight, part),
+        lerp(from.logo, to.logo, part),
     )
 
 /** A TV's hue as a colour of this lightness and chroma. */
@@ -86,6 +89,8 @@ class Look(
     val behindCards: Color,
     val cardLine: Color,
     val sheet: Color,
+    /** That of Google Play's pages, which the sheet round them has too. */
+    val page: Color,
     val raised: Color,
     val pressed: Color,
     val pressedArrow: Color,
@@ -97,6 +102,7 @@ class Look(
     val menuShadow: Shadow?,
     val currentRow: Color,
     val pressedRow: Color,
+    val underPopup: Color,
     val emptySpot: Color,
     /** How much is left of the remote while something is open over it. */
     val faded: Float,
@@ -136,6 +142,7 @@ private val Dark =
                 icon = Color(0xffcdd0d6),
                 power = Color(0xfff45a56),
                 homeLight = Color(0x1acdd0d6),
+                logo = 1f,
             ),
         notConnected =
             Greys(
@@ -144,11 +151,13 @@ private val Dark =
                 icon = Color(0xff2a2c2f),
                 power = Color(0xff83312e),
                 homeLight = Color(0x00cdd0d6),
+                logo = .2f,
             ),
         screen = Color(0xff080809),
         behindCards = Color.Black,
         cardLine = Color(0xff1f2023),
         sheet = Color(0xff1a1b1d),
+        page = Color(0xff121212),
         raised = Color(0xff292a2e),
         pressed = Color(0xff46484e),
         pressedArrow = Color(0x12ffffff),
@@ -160,6 +169,7 @@ private val Dark =
         menuShadow = null,
         currentRow = Color(0x17ffffff),
         pressedRow = Color(0x24ffffff),
+        underPopup = Color(0x8c000000),
         emptySpot = Color(0xff74777f),
         faded = .4f,
         plain = Shade(.8f, .1f),
@@ -182,6 +192,7 @@ private val Light =
                 icon = Color(0xff74777f),
                 power = Color(0xffd4302e),
                 homeLight = Color(0xd1ffffff),
+                logo = 1f,
             ),
         notConnected =
             Greys(
@@ -190,11 +201,13 @@ private val Light =
                 icon = Color(0xffdcdee1),
                 power = Color(0xffef958b),
                 homeLight = Color(0x00ffffff),
+                logo = .25f,
             ),
         screen = Color.White,
         behindCards = Color(0xffe3e5e9),
         cardLine = Color(0xffd3d6db),
         sheet = Color(0xfff0f1f3),
+        page = Color.White,
         raised = Color(0xffe3e5e9),
         pressed = Color(0xffd3d6db),
         pressedArrow = Color(0x0d000000),
@@ -206,6 +219,7 @@ private val Light =
         menuShadow = Shadow(radius = 44.dp, color = Color(0x2e141820), offset = DpOffset(0.dp, 16.dp)),
         currentRow = Color(0x12141820),
         pressedRow = Color(0x1a141820),
+        underPopup = Color(0x8c000000),
         emptySpot = Color(0xff94979e),
         faded = .28f,
         plain = Shade(.58f, .14f),
@@ -244,7 +258,6 @@ object Type {
     val sheetTitle = style(22, 600)
     val sheetText = style(16, 500)
     val codeKey = style(19, 500)
-    val appName = style(14, 600).copy(textAlign = TextAlign.Center)
     val code = style(24, 600)
     val typed = style(18, 500)
     val remoteName = style(26, 600)
@@ -258,9 +271,24 @@ object Type {
     val tileSign = style(16, 600).copy(textAlign = TextAlign.Center)
     val ownKey = style(17, 600)
     val controls = style(15, 500)
+    val choice = style(15, 600).copy(textAlign = TextAlign.Center)
+    val question = style(22, 600).copy(lineHeight = 28.sp)
+    val explanation = style(16, 500).copy(lineHeight = 21.sp)
 
     /** The sign in a spot, which is smaller when it is longer. */
     fun spotSign(sign: String) = if (sign.length < 3) shortSign else if (sign.length < 5) sign16 else longSign
+
+    /** The same on the favorites bar, which is higher. */
+    fun barSign(sign: String) = if (sign.length < 3) shortBarSign else if (sign.length < 5) barSign18 else longBarSign
+
+    /** The name of an app on the favorites bar, by how many [places] that has. */
+    fun barName(places: Int) = if (places < 4) wideBarName else narrowBarName
+
+    private val wideBarName = style(17, 600)
+    private val narrowBarName = style(14, 600)
+    private val shortBarSign = style(23, 600)
+    private val barSign18 = style(18, 600)
+    private val longBarSign = style(15, 600)
 
     private val shortSign = style(21, 600)
     private val sign16 = style(16, 600)
@@ -366,11 +394,16 @@ object Sizes {
     /** How much of the screen the sheet with the apps covers at most. */
     const val HIGHEST_SHEET = .72f
 
+    /** The same for a page of Google Play. */
+    const val HIGHEST_PAGE = .93f
+
     /** From the top of a sheet with a search field to the end of the first row that was found. */
     val overKeyboard = 256.dp
-    val tile = 72.dp
     val tileCorner = 20.dp
     val pressedTile = 12.dp
+
+    /** How round the icons of apps are, in percent, which is what Google Play does to them. */
+    const val ICON_CORNER = 20
     val besideAppName = 6.dp
 
     val nameSide = 8.dp
@@ -392,14 +425,46 @@ object Sizes {
     /** The keys of your own round the D-pad. */
     val spot = 56.dp
     val spotIcon = 25.dp
+    val spotAppIcon = 32.dp
+    val appRing = 1.5.dp
+    val toAppRing = 4.dp
     val besideSpot = 10.dp
-    val aroundSpot = 4.dp
+
+    /** How far the spots and the favorites bar stand from the row next to them, and the least on a low screen. */
+    val fromRow = 25.dp
+    val leastFromRow = 4.dp
     val spotRing = 2.6.dp
     val spotDash = 5.6.dp
     val betweenDashes = 4.8.dp
 
     /** A new key grows from this part of its size. */
     const val NEW_KEY = .4f
+
+    /** The favorites bar. */
+    val bar = 64.dp
+    val barGap = 3.dp
+    val barCorner = 32.dp
+    val innerBarCorner = 2.dp
+    val barIcon = 31.dp
+    val barAppIcon = 42.dp
+    val emptyBarIcon = 25.dp
+    val besideBarName = 5.dp
+
+    /** The smallest that text on the bar gets, whatever text size the phone is set to. */
+    val leastBarName = 10.dp
+
+    /** Its settings, which are cut as the bar is. */
+    val choice = 56.dp
+    val switchWidth = 52.dp
+    val switch = 32.dp
+    val switchDot = 22.dp
+    val switchEnd = 16.dp
+
+    /** The question whether Keyboard and Apps move. */
+    val popupSide = 32.dp
+    val popupCorner = 32.dp
+    val popupInside = 20.dp
+    val popupTop = 26.dp
 
     /** The list of keys. */
     val besideHeading = 4.dp
@@ -411,6 +476,9 @@ object Sizes {
     val searchIcon = 23.dp
     val aboveKeys = 14.dp
     val keyTile = 76.dp
+    val appTile = 92.dp
+    val tileAppIcon = 40.dp
+    val underAppIcon = 6.dp
     val tileIcon = 25.dp
     val underSign = 7.dp
 
@@ -422,6 +490,7 @@ object Sizes {
     val blockKey = 60.dp
     val blockTv = 56.dp
     val blockSide = 20.dp
+    val blockAppIcon = 32.dp
     val blockInnerGap = 16.dp
     val blockIcon = 25.dp
     val cross = 44.dp
@@ -494,9 +563,6 @@ object DialParts {
     const val LOADING_LINE = 3.5f
     const val ARROW = 58
     const val ARROW_TO_EDGE = 19
-
-    /** How far the middle of a spot is above or below that of the D-pad. */
-    const val TO_SPOT = 206
 }
 
 /** Quick at first, then coming to rest. */

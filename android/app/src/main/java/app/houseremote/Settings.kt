@@ -70,7 +70,7 @@ private const val FIRST_HUE = 200
 /** The part of the way in which a page that grows out of its button becomes solid. */
 private const val SOLID_AFTER = .2f
 
-/** What can be changed about the remote of [tv]: its name and its colour, and whether it is there at all. */
+/** What can be changed about the remote of [tv]: its name, its colour, its bar, and whether it is there at all. */
 @Composable
 fun ColumnScope.RemoteSettings(tv: Tv, remotes: Remotes) {
     val look = LocalLook.current
@@ -104,6 +104,8 @@ fun ColumnScope.RemoteSettings(tv: Tv, remotes: Remotes) {
             remotes.recolor(tv, color)
         }
     }
+    Spacer(Modifier.height(Sizes.sheetGap))
+    BarSettings(tv, remotes)
     Spacer(Modifier.height(Sizes.sheetGap))
     Setting(R.drawable.remove, stringResource(R.string.remove), look.connected.power, look.raised) {
         remotes.remove(tv)

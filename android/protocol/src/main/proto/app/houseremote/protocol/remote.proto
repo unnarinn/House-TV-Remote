@@ -50,6 +50,7 @@ message SetActive {
 
 message TvError {
   int32 code = 1;
+  ToTv refused = 2;
 }
 
 message PingRequest {

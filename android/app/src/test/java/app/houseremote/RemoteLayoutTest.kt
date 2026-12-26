@@ -1,0 +1,54 @@
+package app.houseremote
+
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlin.math.hypot
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RemoteLayoutTest {
+
+    /** From a small phone to a tablet, and down to a low window as in a split screen. */
+    @Test
+    fun `nothing touches anything else on any screen`() {
+        val places = listOf(null) + BarPlace.entries
+        for (width in 288..398 step 10) for (height in 200..900 step 10) for (place in places) {
+            for ((what, room) in RemoteLayout(width.dp, height.dp, place).gaps(width.dp, place)) {
+                assertTrue("$what are $room apart at $width x $height, bar $place", room > 0)
+            }
+        }
+    }
+
+    private fun RemoteLayout.gaps(width: Dp, place: BarPlace?): Map<String, Float> {
+        val aside = (width / 2 - Sizes.besideSpot - spotSize / 2).value
+        val middle = dial + dialSize / 2
+        fun toDial(spot: Dp) = hypot(aside, (spot + spotSize / 2 - middle).value) - (dialSize / 2 + spotSize / 2).value
+        val upperEnd = upperSpots + spotSize
+        val lowerEnd = lowerSpots + spotSize
+        val dialEnd = dial + dialSize
+        val barSize = Sizes.bar * scale
+        // The name on a card comes further down than the top row.
+        val name = CardParts.name * (1 - CardParts.NAME_UP) - Sizes.top * (1 - CardParts.NAME_UP)
+        return buildMap {
+            put("the upper spots and the D-pad", toDial(upperSpots))
+            put("the lower spots and the D-pad", toDial(lowerSpots))
+            put("the upper and the lower spots", (lowerSpots - upperEnd).value)
+            put("the D-pad and Home", (home - dialEnd).value)
+            if (place == BarPlace.AboveHome) {
+                put("the lower spots and the bar", (bar - lowerEnd).value)
+                put("the D-pad and the bar", (bar - dialEnd).value)
+                put("the D-pad and the bar alone", (barAlone - dialEnd).value)
+                put("the bar and Home", (home - bar - barSize).value)
+            } else {
+                put("the lower spots and Back", (home + (Sizes.home - Sizes.back) / 2 * scale - lowerEnd).value)
+            }
+            if (place == BarPlace.AboveDial) {
+                put("the name and the bar", (bar - name).value)
+                put("the bar and the upper spots", (upperSpots - bar - barSize).value)
+                put("the bar alone and the D-pad", (dial - barAlone - barSize).value)
+            } else {
+                put("the name and the upper spots", (upperSpots - name).value)
+            }
+        }
+    }
+}

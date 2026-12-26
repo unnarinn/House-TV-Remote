@@ -1,14 +1,17 @@
 package app.houseremote
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -60,9 +64,6 @@ import kotlin.math.roundToInt
 
 /** How much is left of Mute, Power and the arrow when the remote is a quarter of its way to being a card: nothing. */
 private const val GONE_BY = 4
-
-/** How far the keys shrink on a low screen before the D-pad does. */
-private const val LEAST_KEYS = .6f
 
 @Composable
 fun Status.word() =
@@ -159,16 +160,17 @@ fun TvRemote(
                 Box(Modifier.weight(1f).graphicsLayer { alpha = remoteLeft }) {
                     val circle = tvColor.plain.takeIf { status == Status.Reconnecting }
                     Remote(
+                        tv,
                         greys,
                         circle,
                         breath,
                         voice = if (listening) Voice(tvColor, lit, loudness) else null,
                         hasField,
                         actions,
+                        spots,
+                        card,
                         Modifier.outOfReach(open != null),
-                    ) { places, middle ->
-                        if (tv != null) Spots(tv, places, middle, greys, spots, card, breath)
-                    }
+                    )
                     underHead(status)
                 }
             }
@@ -323,72 +325,93 @@ private fun Selector(
     }
 }
 
+/** [to], reached in a moment when the favorites bar changes, and at once when anything else does. */
+@Composable
+private fun moving(to: Dp, everythingElse: Any): State<Dp> =
+    key(everythingElse) { animateDpAsState(to, tween(300, easing = Settle), label = "moving") }
+
 /**
- * The D-pad and the keys. On a low screen the keys shrink first, then the D-pad. [circle] is the colour of the circle
- * that goes round Select while reconnecting. [breath] is what each part does when the TV is turned on or off. [voice]
- * is null while the TV does not listen. While the TV [hasField], the phone's keyboard and the [TypingBar] lie over the
- * keys, and the D-pad goes up to the middle of the room that they leave. [spots] are told their places and how far down
- * the middle of the D-pad is. [reach] is for everything else.
+ * The D-pad and the keys, where [RemoteLayout] has them. [circle] is the colour of the circle that goes round Select
+ * while reconnecting. [breath] is what each part does when the TV is turned on or off. [voice] is null while the TV
+ * does not listen. While the TV [hasField], the phone's keyboard and the [TypingBar] lie over the keys, and the D-pad
+ * goes up to the middle of the room that they leave. [reach] is for everything but the [spots] and the favorites bar.
  */
 @Composable
 private fun Remote(
+    tv: Tv?,
     greys: Greys,
     circle: Color?,
     breath: Modifier,
     voice: Voice?,
     hasField: Boolean,
     actions: RemoteActions,
+    spots: SpotLook,
+    card: () -> Float,
     reach: Modifier,
-    spots: @Composable BoxScope.(SpotPlaces, Dp) -> Unit,
 ) =
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val whole = maxHeight
-        val dial = maxWidth * DialParts.SHARE
-        val keys = ((maxHeight - dial - Sizes.aroundDial) / Sizes.keys).coerceIn(LEAST_KEYS, 1f)
+        val width = maxWidth
+        val height = maxHeight
+        val place = tv?.saved?.favorites?.run { place.takeIf { isOn } }
+        val layout = remember(width, height, place) { RemoteLayout(width, height, place) }
+        val rest = Triple(tv, width, height)
         val typing = animateFloatAsState(if (hasField) 1f else 0f, tween(400, easing = Settle), label = "typing")
         val bars = bars
         val barsAndKeyboard = WindowInsets.safeDrawing
         val eclipse = eclipse(voice)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                // In a small part of a split screen there may be no room at all.
-                val size = min(dial, maxHeight - Sizes.aroundDial).coerceAtLeast(Sizes.leastDial)
-                val above = ((maxHeight - size) * Sizes.ABOVE_DIAL).coerceAtLeast(0.dp)
-                val makesRoom = Modifier.graphicsLayer {
-                    val keyboardHeight = (barsAndKeyboard.getBottom(this) - bars.getBottom(this)).toDp()
-                    val room = whole + Sizes.edge - keyboardHeight - Sizes.typing - Sizes.aroundTyping * 2
-                    val small = min(size, room - Sizes.aroundSmallDial).coerceAtLeast(0.dp)
-                    scaleX = lerp(1f, small / size, typing.value)
-                    scaleY = scaleX
-                    translationY = min(room / 2 - above - size / 2, 0.dp).toPx() * typing.value
-                }
-                Box(reach.align(Alignment.TopCenter).padding(top = above).then(makesRoom)) {
-                    Dial(size, greys, circle, eclipse, breath, actions.onKey)
-                }
-                val middle = above + size / 2
-                // The name on a card comes down further than on the remote, and Back and Voice are lower than Home.
-                val roomAbove = middle - (CardParts.name - Sizes.top) * (1 - CardParts.NAME_UP)
-                val roomBelow = maxHeight - middle + (Sizes.home - Sizes.back) / 2 * keys
-                Box(Modifier.matchParentSize().graphicsLayer { alpha = 1 - typing.value }) {
-                    spots(spotPlaces(size, roomAbove, roomBelow), middle)
-                }
-            }
-            Box(reach.graphicsLayer { alpha = 1 - typing.value }) {
-                Keys(keys, greys, breath, voice, eclipse, actions)
-                // Out of sight, the keys get no touches.
-                if (hasField) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures {} })
-            }
+        val size = layout.dialSize
+        val makesRoom = Modifier.graphicsLayer {
+            val keyboardHeight = (barsAndKeyboard.getBottom(this) - bars.getBottom(this)).toDp()
+            val room = height + Sizes.edge - keyboardHeight - Sizes.typing - Sizes.aroundTyping * 2
+            val small = min(size, room - Sizes.aroundSmallDial).coerceAtLeast(0.dp)
+            scaleX = lerp(1f, small / size, typing.value)
+            scaleY = scaleX
+            translationY = min(room / 2 - layout.dial - size / 2, 0.dp).toPx() * typing.value
         }
+        val dial = moving(layout.dial, rest)
+        Box(reach.align(Alignment.TopCenter).top { dial.value }.then(makesRoom)) {
+            Dial(size, greys, circle, eclipse, breath, actions.onKey)
+        }
+        val home = moving(layout.home, rest)
+        Box(reach.top { home.value }.graphicsLayer { alpha = 1 - typing.value }) {
+            Keys(tv, layout.scale, greys, breath, voice, eclipse, actions, hasLowKeys = place == null)
+            // Out of sight, the keys get no touches.
+            if (hasField) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures {} })
+        }
+        if (tv != null)
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = 1 - typing.value }) {
+                val upper = moving(layout.upperSpots, rest)
+                val lower = moving(layout.lowerSpots, rest)
+                Spots(tv, layout.spotSize, upper, lower, greys, spots, card, breath)
+                // On a card the empty spots can be seen, so the bar leaves room for them there.
+                val beside = if (place == BarPlace.AboveDial) tv.saved.spots.take(2) else tv.saved.spots.drop(2)
+                val isAlone = beside.all { it.shown == null }
+                val onCard = moving(layout.bar, rest)
+                val onRemote = moving(if (isAlone) layout.barAlone else layout.bar, rest)
+                // With the key, that of another TV is there at once.
+                key(tv) {
+                    AnimatedVisibility(
+                        place != null,
+                        Modifier.top { lerp(onRemote.value, onCard.value, card()) },
+                        enter = fadeIn(tween(200)),
+                        exit = fadeOut(tween(120)),
+                    ) {
+                        FavoritesBar(tv, layout.scale, greys, spots, card, breath)
+                    }
+                }
+            }
     }
 
 @Composable
 private fun Keys(
+    tv: Tv?,
     scale: Float,
     greys: Greys,
     breath: Modifier,
     voice: Voice?,
     eclipse: Eclipse,
     actions: RemoteActions,
+    hasLowKeys: Boolean,
 ) {
     @Composable
     fun RowScope.place(weight: Float, height: Dp) = Modifier.weight(weight).height(height * scale).then(breath)
@@ -427,10 +450,19 @@ private fun Keys(
             // Works as the finger lands, so that it can be tapped or held while talking.
             VoiceKey(side, greys, voice, eclipse, actions.onVoice)
         }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sizes.keyGap)) {
+        LowKeys(tv, hasLowKeys) {
             val low = place(1f, Sizes.lowKey)
             IconKey(R.drawable.keyboard, Sizes.lowIcon, stringResource(R.string.keyboard), low) { actions.onKeyboard() }
             IconKey(R.drawable.apps, Sizes.lowIcon, stringResource(R.string.apps), low) { actions.onApps() }
         }
     }
 }
+
+/** They fade when the favorites bar comes or goes. With the key, the remote of another TV is there at once. */
+@Composable
+private fun LowKeys(tv: Tv?, areThere: Boolean, keys: @Composable RowScope.() -> Unit) =
+    key(tv) {
+        AnimatedVisibility(areThere, enter = fadeIn(tween(200)), exit = fadeOut(tween(120))) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sizes.keyGap), content = keys)
+        }
+    }

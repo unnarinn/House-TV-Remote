@@ -18,6 +18,13 @@ class TvKey(
 /** Not a key: it leads to the apps of a TV. */
 val AnApp = TvKey(Code.APP, R.string.an_app, R.drawable.widgets)
 
+/** Not keys of a TV either. They come into a spot when the favorites bar takes their place. */
+private val OfThePhone =
+    listOf(
+        TvKey(Code.KEYBOARD, R.string.keyboard, R.drawable.keyboard),
+        TvKey(Code.APPS, R.string.apps, R.drawable.apps),
+    )
+
 /** The first group has no [name]. */
 class KeyGroup(@StringRes val name: Int?, vararg val keys: TvKey)
 
@@ -367,8 +374,10 @@ val KeyGroups =
         ),
     )
 
-private val byCode = KeyGroups.flatMap { it.keys.asList() }.associateBy { it.code }
+private val byCode = (KeyGroups.flatMap { it.keys.asList() } + OfThePhone).associateBy { it.code }
 
-/** What stands on this key in the list of keys. */
+/** The name and icon of the key with this [code]. */
+fun knownKey(code: Int) = byCode.getValue(code)
+
 val OwnKey.known
-    get() = byCode.getValue(code)
+    get() = knownKey(code)

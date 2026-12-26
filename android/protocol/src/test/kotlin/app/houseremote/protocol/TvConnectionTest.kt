@@ -72,6 +72,10 @@ private class FakeLink(
         opened += id
     }
 
+    override fun openAppPage(id: String) {
+        opened += "page of $id"
+    }
+
     override fun close() {
         isClosed = true
     }
@@ -454,6 +458,17 @@ class TvConnectionTest {
             assertEquals(expected, ready().opened)
             tv.close()
         }
+    }
+
+    @Test
+    fun `an app that the TV refuses to open gets its page opened when the TV is back`() = runTest {
+        val tv = start()
+        val link = ready()
+        tv.openApp("app")
+        link.tv.appRefused("app")
+        link.tv.closed()
+        runCurrent()
+        assertEquals(listOf("page of app"), ready().opened)
     }
 
     @Test

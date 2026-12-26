@@ -34,8 +34,8 @@ const val VOICE_RATE = 16_000
 private const val ONE_CHANNEL = 16
 private const val SIXTEEN_BITS = 2
 
-/** The Play Store on the TV starts the app that this link names. */
-private const val OPEN_APP = "https://play.google.com/apps/launch?id="
+/** The page of an app, which the Play Store on the TV shows. */
+private const val APP_PAGE = "https://play.google.com/store/apps/details?id="
 private const val PLAY_STORE = "com.android.vending"
 
 /** The TV ignores keys sent in the first milliseconds after it says it is ready. */
@@ -69,6 +69,9 @@ interface LinkListener {
 
     /** What is in the open field now. [byPhone] when this phone wrote it. */
     fun textChanged(counter: Int, text: String, byPhone: Boolean)
+
+    /** The TV has the app with the package name [id], but that took no link. The TV closes the connection for it. */
+    fun appRefused(id: String)
 
     fun closed()
 }
@@ -109,8 +112,14 @@ interface Link {
     /** Does what Enter does in this field. */
     fun enter(field: Int, counter: Int, action: Int)
 
-    /** Opens the app with the package name [id], or its page in the TV's Play Store when the TV does not have it. */
+    /**
+     * Opens the app with the package name [id]. When no link of it is known, or the TV does not have it, its page in
+     * the TV's Play Store opens.
+     */
     fun openApp(id: String)
+
+    /** Opens the page of the app [id] in the TV's Play Store. */
+    fun openAppPage(id: String)
 
     fun close()
 }
@@ -152,7 +161,11 @@ private constructor(
                     message.ping?.let { outgoing += ToTv(ping_response = PingResponse(it.sequence)) }
                     listener.heard(message.power?.screen_on, message.volume?.read())
                     message.voice_end?.let { listener.voiceEnded(it.session_id) }
-                    if (message.error?.code == VOICE_REFUSED) listener.voiceEnded(null)
+                    message.error?.let { error ->
+                        if (error.code == VOICE_REFUSED) listener.voiceEnded(null)
+                        val app = error.refused?.open_link?.handler.orEmpty()
+                        if (app in appLinks) listener.appRefused(app)
+                    }
                     message.text_field?.let { report ->
                         report.editor?.app?.ifEmpty { null }?.let(listener::appShown)
                         listener.fieldOpened(report.read())
@@ -205,7 +218,12 @@ private constructor(
     }
 
     override fun openApp(id: String) {
-        outgoing += ToTv(open_link = OpenLink(OPEN_APP + id, PLAY_STORE, store_if_missing = true))
+        val link = appLinks[id] ?: return openAppPage(id)
+        outgoing += ToTv(open_link = OpenLink(link, id, true))
+    }
+
+    override fun openAppPage(id: String) {
+        outgoing += ToTv(open_link = OpenLink(APP_PAGE + id, PLAY_STORE))
     }
 
     /** Saying goodbye to a dead connection can block, so it happens on its own thread. */

@@ -54,6 +54,8 @@ private class FakeLink(override val model: String) : Link {
 
     override fun openApp(id: String) = Unit
 
+    override fun openAppPage(id: String) = Unit
+
     override fun close() = Unit
 }
 

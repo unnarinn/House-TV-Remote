@@ -29,6 +29,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -113,11 +114,45 @@ fun Modifier.cardLine(color: () -> Color) = drawWithContent {
     )
 }
 
+/** Where the spots and the favorites bar of one card are. How far down on it something ends is from 0 to 1. */
+class CardPlaces {
+    var card: LayoutCoordinates? = null
+    private val spotEnds = mutableStateListOf(*Array(SPOTS) { 0f })
+    private var barEnd by mutableFloatStateOf(0f)
+    private val favorites = arrayOfNulls<LayoutCoordinates>(MOST_FAVORITES)
+
+    fun spotIsAt(index: Int, spot: LayoutCoordinates) {
+        endOf(spot)?.let { spotEnds[index] = it }
+    }
+
+    fun barIsAt(bar: LayoutCoordinates) {
+        endOf(bar)?.let { barEnd = it }
+    }
+
+    fun favoriteIsAt(index: Int, favorite: LayoutCoordinates) {
+        favorites[index] = favorite
+    }
+
+    private fun endOf(part: LayoutCoordinates) = card?.let { it.localBoundingBoxOf(part).bottom / it.size.height }
+
+    /** How far down the part ends that the sheet for this [panel] has to leave in sight, if there is one. */
+    fun endFor(panel: Panel?) =
+        when (val place = panel.place) {
+            is Place.InSpot -> spotEnds[place.index]
+            is Place.OnBar -> barEnd
+            null -> barEnd.takeIf { (panel as? Panel.RemoteSettings)?.tv?.saved?.favorites?.isOn == true }
+        }
+
+    /** The place of the favorites bar at this [point] of the screen, if there is one. */
+    fun favoriteAt(point: Offset) =
+        favorites.indexOfFirst { it?.isAttached == true && it.boundsInRoot().contains(point) }.takeIf { it >= 0 }
+}
+
 /**
  * All remotes side by side, with the way to their settings and the app's. The one in the middle is the one that gets
  * the keys. [size] and [up] are as in [cardPlace]. [card] is how much of the middle card can be seen over the remote
- * itself. [onAppSettings] is told where the button for the app's settings is, and [onSpot] how far down on its remote,
- * from 0 to 1, each spot of the one in the middle ends.
+ * itself. [onAppSettings] is told where the button for the app's settings is, and [places] where the parts of each card
+ * are.
  */
 @Composable
 fun Cards(
@@ -127,7 +162,7 @@ fun Cards(
     up: () -> Float,
     card: () -> Float,
     onAppSettings: (Rect) -> Unit,
-    onSpot: (Int, Float) -> Unit,
+    places: (Tv) -> CardPlaces,
 ) {
     val tvs by remotes.tvs.collectAsState()
     val current by remotes.current.collectAsState()
@@ -179,8 +214,9 @@ fun Cards(
                         up,
                         { if (isMiddle) card() else 1f },
                         tvs,
-                        onSpot = { index, end -> if (isMiddle) onSpot(index, end) },
-                        onFill = remotes::openSpot,
+                        places(tv),
+                        onSpot = remotes::openSpot,
+                        onFavorite = remotes::openFavorite,
                     ) {
                         if (isMiddle) remotes.closePanel()
                         else {
@@ -205,8 +241,9 @@ private fun Card(
     up: () -> Float,
     seen: () -> Float,
     tvs: List<Tv>,
-    onSpot: (Int, Float) -> Unit,
-    onFill: (Int) -> Unit,
+    places: CardPlaces,
+    onSpot: (Int) -> Unit,
+    onFavorite: (Int) -> Unit,
     onPick: () -> Unit,
 ) {
     val look = LocalLook.current
@@ -218,22 +255,20 @@ private fun Card(
     val line by animateColorAsState(edge, tween(300), label = "edge")
     val status by tv.connection.status.collectAsState()
     val label = listOfNotNull(tv.name, status.word()).joinToString()
-    var remote by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val spots =
         SpotLook(
             tvs,
             isCard = true,
             canTouch = isMiddle && panel is Panel.Cards,
-            filled = panel.place?.index.takeIf { isMiddle },
-            onPlaced = { index, spot ->
-                remote?.let { onSpot(index, it.localBoundingBoxOf(spot).bottom / it.size.height) }
-            },
-            onSpot = { _, index, _ -> onFill(index) },
+            filled = panel.place.takeIf { isMiddle },
+            places = places,
+            onSpot = { _, index, _ -> onSpot(index) },
+            onFavorite = { _, index, _ -> onFavorite(index) },
         )
     Box(
         Modifier.cardPlace(size, up, { place - middle() }, { strength * seen() })
             .cardLine { line }
-            .onPlaced { remote = it },
+            .onPlaced { places.card = it },
     ) {
         // Lies under the remote, whose keys let every touch through.
         Box(

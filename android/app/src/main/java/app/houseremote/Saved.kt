@@ -13,7 +13,9 @@ import org.json.JSONObject
 
 /**
  * [key] is the hash of the TV's public key, [host] only where it was last seen, [color] its place in [TvHues]. [name]
- * is what the TV calls itself, and [called] what its owner calls it instead. [spots] is what its remote has in them.
+ * is what the TV calls itself, and [called] what its owner calls it instead. [spots] is what its remote has in them,
+ * and [favorites] the bar with its favorites. [found] are the apps that were picked for it in Google Play, the newest
+ * first.
  */
 data class SavedTv(
     val key: String,
@@ -23,6 +25,8 @@ data class SavedTv(
     val color: Int,
     val called: String? = null,
     val spots: List<Spot> = List(SPOTS) { Spot() },
+    val favorites: Favorites = Favorites(),
+    val found: List<TvApp> = emptyList(),
 ) {
     fun looksLike(tv: FoundTv) = tv.isSame(name, id)
 }
@@ -66,14 +70,12 @@ class Saved(context: Context) {
 
     @Synchronized
     fun save(tv: SavedTv, saved: SavedApps) {
-        val list = JSONArray()
-        for (app in saved.apps) list.put(app.toJson())
         val json =
             JSONObject()
                 .put("key", Base64.getEncoder().encodeToString(saved.pass.identity.keyBytes))
                 .put("certificate", Base64.getEncoder().encodeToString(saved.pass.identity.certificateBytes))
                 .put("shield", saved.pass.shieldKey)
-                .put("apps", list)
+                .put("apps", saved.apps.toJson())
         fileOfApps(tv).write(json.toString().encodeToByteArray())
     }
 
@@ -116,6 +118,8 @@ fun savedTvs(text: String): SavedTvs {
                 tv.optInt("color", i % TvHues.size),
                 tv.optString("called").ifEmpty { null },
                 tv.optJSONArray("spots").let { spots -> List(SPOTS) { spots?.optJSONObject(it).toSpot() } },
+                tv.optJSONObject("favorites")?.toFavorites() ?: Favorites(),
+                tv.optJSONArray("found")?.objects().orEmpty().map { it.toApp() },
             )
         },
         json.optString("current").ifEmpty { null },
@@ -135,7 +139,9 @@ fun SavedTvs.toJson(): String {
                 .put("id", tv.id)
                 .put("color", tv.color)
                 .put("called", tv.called)
-                .put("spots", spots),
+                .put("spots", spots)
+                .put("favorites", tv.favorites.toJson())
+                .put("found", tv.found.toJson()),
         )
     }
     return JSONObject().put("tvs", list).put("current", current).toString()
@@ -148,10 +154,28 @@ private fun JSONObject?.toSpot() =
 
 private fun Spot.toJson() = JSONObject().put("press", press?.toJson()).put("long", long?.toJson())
 
+private fun JSONObject.toFavorites(): Favorites {
+    val keys = getJSONArray("keys")
+    return Favorites(
+        getBoolean("on"),
+        BarPlace.valueOf(getString("place")),
+        getInt("size"),
+        List(MOST_FAVORITES) { keys.optJSONObject(it)?.toOwnKey() },
+    )
+}
+
+private fun Favorites.toJson(): JSONObject {
+    val list = JSONArray()
+    for (key in keys) list.put(key?.toJson() ?: JSONObject.NULL)
+    return JSONObject().put("on", isOn).put("place", place.name).put("size", size).put("keys", list)
+}
+
 private fun JSONObject.toOwnKey() = OwnKey(getString("tv"), getInt("code"), optJSONObject("app")?.toApp())
 
 private fun OwnKey.toJson() = JSONObject().put("tv", tv).put("code", code).put("app", app?.toJson())
 
 private fun JSONObject.toApp() = TvApp(getString("id"), getString("name"))
+
+private fun List<TvApp>.toJson() = JSONArray().also { list -> for (app in this) list.put(app.toJson()) }
 
 private fun TvApp.toJson() = JSONObject().put("id", id).put("name", name)

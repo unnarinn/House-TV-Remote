@@ -80,13 +80,25 @@ class Tv(saved: SavedTv, val connection: TvConnection, @Volatile var host: Strin
     }
 }
 
-/** The spot number [index] of [tv]'s remote, and whether its key for a long press is meant. */
-data class Place(val tv: Tv, val index: Int, val isLong: Boolean = false) {
-    val spot
-        get() = tv.saved.spots[index]
+/** A place for a key on [tv]'s remote. */
+sealed interface Place {
+    val tv: Tv
+    val key: OwnKey?
 
-    val key
-        get() = spot[isLong]
+    /** The spot number [index], and whether its key for a long press is meant. */
+    data class InSpot(override val tv: Tv, val index: Int, val isLong: Boolean = false) : Place {
+        val spot
+            get() = tv.saved.spots[index]
+
+        override val key
+            get() = spot[isLong]
+    }
+
+    /** The place number [index] on the favorites bar, and whether it was touched over the settings of the remote. */
+    data class OnBar(override val tv: Tv, val index: Int, val isFromSettings: Boolean) : Place {
+        override val key
+            get() = tv.saved.favorites.keys[index]
+    }
 }
 
 /** The TV that [key] is for. */
@@ -111,8 +123,9 @@ sealed interface Panel {
     ) : Panel
 
     /**
-     * The [apps] of [tv], which are asked for with [pass] on a Shield. [failed] when it did not answer. [place] is the
-     * spot that one of them is for, or null when it is to be opened.
+     * The [apps] of [tv], which are asked for with [pass] on a Shield. A Google TV does not say what it has, so for
+     * that they are the best known ones. [failed] when it did not answer. [place] is where one of them is to go, or
+     * null when it is to be opened. For the favorites bar, all keys are there too.
      */
     data class Apps(
         val tv: Tv,
@@ -120,7 +133,13 @@ sealed interface Panel {
         val pass: ShieldPass?,
         val failed: Boolean = false,
         val place: Place? = null,
-    ) : Panel
+    ) : Panel {
+        val isShield
+            get() = pass != null
+    }
+
+    /** Google Play's own search for what is [sought], from the list of apps in [from]. */
+    data class PlaySearch(val from: Apps, val sought: String) : Panel
 
     /** A key would have flipped to [tv], which cannot be reached. */
     data class Away(val tv: Tv) : Panel
@@ -128,29 +147,34 @@ sealed interface Panel {
     /** The remotes side by side. */
     data object Cards : Panel
 
-    /** The settings of [tv]'s remote, over the cards. */
-    data class RemoteSettings(val tv: Tv) : Panel
+    /** The settings of [tv]'s remote, over the cards, and whether they ask if Keyboard and Apps may replace keys. */
+    data class RemoteSettings(val tv: Tv, val asksToMove: Boolean = false) : Panel
 
     /** All keys, one of which is for the spot at [place]. There it will control [tv]. */
-    data class Keys(val place: Place, val tv: Tv) : Panel
+    data class Keys(val place: Place.InSpot, val tv: Tv) : Panel
 
     /** What is in the spot at [place]. */
-    data class InSpot(val place: Place) : Panel
+    data class InSpot(val place: Place.InSpot) : Panel
 
     /** The app's own settings, or the [licences] that they lead to. */
     data class AppSettings(val licences: Boolean = false) : Panel
 }
 
-/** The spot that is being filled. */
-val Panel?.place
+/** The place that is being filled. */
+val Panel?.place: Place?
     get() =
         when (this) {
             is Panel.Keys -> place
             is Panel.InSpot -> place
             is Panel.Apps -> place
+            is Panel.PlaySearch -> from.place
             is Panel.Code -> place
             else -> null
         }
+
+/** Whether a place on the favorites bar is being filled that was touched over the settings. */
+val Panel?.isFromSettings
+    get() = (place as? Place.OnBar)?.isFromSettings == true
 
 /** Whether a sheet about the remote in the middle lies over the cards. */
 val Panel?.isAboutCard
@@ -185,6 +209,8 @@ private const val LONG_SEARCH_MS = 20_000L
 /** All paired TVs, the chosen one, the ones that can be added, and what is open over the remote. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class Remotes(private val context: Context) {
+
+    val play = GooglePlay(context)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val saved = Saved(context)
@@ -356,12 +382,18 @@ class Remotes(private val context: Context) {
         openPanel.value = Panel.Menu()
     }
 
-    /** Goes one step back: from what lies over the cards to the cards, and from anything else to the remote. */
+    /**
+     * Goes one step back: from Google Play to the list of apps, from what lies over the cards to the cards, and from
+     * anything else to the remote.
+     */
     fun closePanel() {
         pairing?.cancel()
         openPanel.update { panel ->
             when {
+                panel is Panel.PlaySearch -> panel.from
                 panel is Panel.AppSettings && panel.licences -> Panel.AppSettings()
+                panel is Panel.RemoteSettings && panel.asksToMove -> Panel.RemoteSettings(panel.tv)
+                panel.isFromSettings -> panel.place?.let { Panel.RemoteSettings(it.tv) }
                 panel is Panel.AppSettings || panel.isAboutCard -> Panel.Cards
                 else -> null
             }
@@ -380,40 +412,78 @@ class Remotes(private val context: Context) {
 
     /** For the spot number [index] of the remote in the middle. */
     fun openSpot(index: Int) {
-        val place = Place(current.value ?: return, index)
+        val place = Place.InSpot(current.value ?: return, index)
         openPanel.value = if (place.spot.shown == null) Panel.Keys(place, place.tv) else Panel.InSpot(place)
     }
 
+    /** For the place number [index] on the favorites bar of the remote in the middle. */
+    fun openFavorite(index: Int) {
+        val tv = current.value ?: return
+        val panel = openPanel.value
+        val isFromSettings = panel is Panel.RemoteSettings || panel.isFromSettings
+        openApps(tv, Place.OnBar(tv, index, isFromSettings), isAskedFor = false)
+    }
+
     /** The key will be for the TV that the one before it was for, or else for the remote's own. */
-    fun openKeys(place: Place, tv: Tv = tvList.value.of(place.key) ?: place.tv) {
+    fun openKeys(place: Place.InSpot, tv: Tv = tvList.value.of(place.key) ?: place.tv) {
         pairing?.cancel()
         openPanel.value = Panel.Keys(place, tv)
     }
 
     /** One of the keys that are shown was touched. */
     fun pick(code: Int) {
-        val (place, tv) = openPanel.value as? Panel.Keys ?: return
+        val (place, tv) =
+            when (val panel = openPanel.value) {
+                is Panel.Keys -> panel.place to panel.tv
+                is Panel.Apps -> (panel.place ?: return) to panel.tv
+                else -> return
+            }
         if (code == Code.APP) openApps(tv, place) else put(place, OwnKey(tv.saved.key, code))
     }
 
     /** What is in the spot, or the app that is being picked, is for [tv] now. That has other apps to pick from. */
-    fun move(place: Place, tv: Tv) {
+    fun move(place: Place.InSpot, tv: Tv) {
         val key = place.key?.takeIf { it.app == null && openPanel.value !is Panel.Apps }
         if (key == null) openApps(tv, place) else put(place, key.copy(tv = tv.saved.key))
     }
 
-    fun empty(place: Place) = put(place, null)
+    fun empty(place: Place.InSpot) = fill(place, null)
 
-    private fun put(place: Place, key: OwnKey?) {
+    private fun put(place: Place, key: OwnKey) {
+        when (place) {
+            is Place.InSpot -> fill(place, key)
+            is Place.OnBar -> {
+                change(place.tv) { it.copy(favorites = it.favorites.with(key, place.index)) }
+                closePanel()
+            }
+        }
+    }
+
+    private fun fill(place: Place.InSpot, key: OwnKey?) {
         val spots = place.tv.saved.spots.toMutableList()
         spots[place.index] = spots[place.index].with(key, place.isLong)
         change(place.tv) { it.copy(spots = spots) }
         openPanel.value = Panel.InSpot(place)
     }
 
-    /** A [touch] of the spot number [index] on [tv]'s remote. */
-    fun touchSpot(tv: Tv, index: Int, touch: Press) {
-        when (val rest = hand.touch(tv.saved.spots[index], tvList.value, touch)) {
+    /** Shows the favorites bar on [tv]'s remote, unless Keyboard or Apps would replace a key. Then it asks first. */
+    fun showBar(tv: Tv) {
+        if (tv.saved.replaced.isEmpty()) showBar(tv, replaces = false)
+        else openPanel.value = Panel.RemoteSettings(tv, asksToMove = true)
+    }
+
+    fun showBar(tv: Tv, replaces: Boolean) {
+        change(tv) { it.withBar(replaces) }
+        openPanel.value = Panel.RemoteSettings(tv)
+    }
+
+    fun hideBar(tv: Tv) = change(tv) { it.withoutBar() }
+
+    fun changeBar(tv: Tv, change: Favorites.() -> Favorites) = change(tv) { it.copy(favorites = it.favorites.change()) }
+
+    /** A [touch] of [spot] on [tv]'s remote. */
+    fun touch(tv: Tv, spot: Spot, touch: Press) {
+        when (val rest = hand.touch(spot, tvList.value, touch)) {
             is Rest.Open -> open(rest.id, rest.tv)
             is Rest.Reach ->
                 scope.launch(Dispatchers.Main) {
@@ -422,7 +492,7 @@ class Remotes(private val context: Context) {
                         current.value !== tv || openPanel.value != null -> {} // something else was touched
                         !isBack -> openPanel.value = Panel.Away(rest.tv)
                         // The finger of a real long press may have lifted meanwhile.
-                        rest.press == Press.Tap -> touchSpot(tv, index, touch)
+                        rest.press == Press.Tap -> touch(tv, spot, touch)
                     }
                 }
             null -> {}
@@ -509,10 +579,11 @@ class Remotes(private val context: Context) {
     }
 
     /**
-     * The apps of [tv], to open one or to put it in the spot at [place]. A Shield says itself which ones it has. For a
-     * spot the sheet is open already, so it goes on at once, and says so when the TV stays away.
+     * The apps of [tv], to open one or to put it at [place]. A Shield says itself which ones it has. For a place the
+     * sheet is open already, so it goes on at once, and says so when the TV stays away. While they are not
+     * [isAskedFor], as when they only stand above the keys, it does not say that, and no code is asked for.
      */
-    private fun openApps(tv: Tv, place: Place?) {
+    private fun openApps(tv: Tv, place: Place?, isAskedFor: Boolean = true) {
         val empty = Panel.Apps(tv, emptyList(), pass = null, place = place)
         if (place != null) openPanel.value = empty
         val under = openPanel.value
@@ -524,10 +595,12 @@ class Remotes(private val context: Context) {
                 val isOther = place == null && current.value !== tv
                 if (isOther || openPanel.value != under) return@launch // something else was touched
                 if (isShield != true) {
-                    if (isShield != null) openPanel.value = empty.copy(apps = WellKnownApps)
-                    else if (place != null) openPanel.value = empty.copy(failed = true)
+                    if (isShield != null)
+                        openPanel.value = empty.copy(apps = (tv.saved.found + play.tvApps).distinctBy { it.id })
+                    else if (place != null && isAskedFor) openPanel.value = empty.copy(failed = true)
                     return@launch
                 }
+                if (known == null && !isAskedFor) return@launch
                 val before = empty.copy(apps = known?.apps.orEmpty(), pass = known?.pass)
                 openPanel.value = if (known != null) before else Panel.Code(tv.toPair(), forApps = true, place = place)
                 onShield(before) { pass ->
@@ -535,6 +608,27 @@ class Remotes(private val context: Context) {
                     saved.save(tv.saved, SavedApps(pass, apps))
                     follow(before.copy(apps = apps, pass = pass), before)
                 }
+            }
+    }
+
+    fun searchPlay(panel: Panel.Apps, sought: String) {
+        openPanel.value = Panel.PlaySearch(panel, sought)
+    }
+
+    /**
+     * The app with the package name [id] was touched in Google Play, and from now on it leads the TV's list of apps.
+     * Google Play stays open when it does not answer.
+     */
+    fun pickFromPlay(id: String) {
+        val panel = openPanel.value as? Panel.PlaySearch ?: return
+        pairing?.cancel()
+        pairing =
+            scope.launch(Dispatchers.Main) {
+                val app = play.app(id) ?: return@launch
+                if (openPanel.value !== panel) return@launch
+                change(panel.from.tv) { tv -> tv.copy(found = (listOf(app) + tv.found).distinctBy { it.id }) }
+                openPanel.value = panel.from
+                pick(app)
             }
     }
 
@@ -547,7 +641,7 @@ class Remotes(private val context: Context) {
         }
         hand.opensMore()
         closePanel()
-        pairing = scope.launch(Dispatchers.IO) { start(app.id, panel, isShield = panel.pass != null) }
+        pairing = scope.launch(Dispatchers.IO) { start(app.id, panel, panel.isShield) }
     }
 
     /** Opens the app with the package name [id] on the TV of [panel]. */

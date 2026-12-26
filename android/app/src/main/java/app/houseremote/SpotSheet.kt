@@ -31,7 +31,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -76,10 +77,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.houseremote.protocol.TvApp
 
-private const val IN_A_ROW = 3
-
 /** The TV of the key at [place] was touched, in the row that is at [row] on the screen. */
-class Asked(val place: Place, val row: Rect)
+class Asked(val place: Place.InSpot, val row: Rect)
 
 /** The list of TVs that lies over the sheet while one is [asked] for. */
 class TvQuestion {
@@ -105,77 +104,102 @@ fun CardsUnder(question: TvQuestion) {
     Box(Modifier.fillMaxSize().drawBehind { drawRect(behind, alpha = 1 - strength) })
 }
 
-@Composable fun Place.title() = stringResource(if (isLong) R.string.long_press else R.string.single_press)
-
-/** The icon of a key or its sign, or the first letter of an [app]. */
 @Composable
-fun KeySign(key: TvKey, app: TvApp?, size: Dp, color: Color, signStyle: (String) -> TextStyle) {
-    if (key.icon != null && app == null) return Icon(key.icon, size, color)
-    val sign = app?.name?.take(1) ?: stringResource(key.sign)
+fun Place.title() =
+    stringResource(
+        when (this) {
+            is Place.InSpot -> if (isLong) R.string.long_press else R.string.single_press
+            is Place.OnBar -> R.string.favorites_bar
+        },
+    )
+
+/** The icon of a key, or its sign. */
+@Composable
+fun KeySign(key: TvKey, size: Dp, color: Color, signStyle: (String) -> TextStyle) {
+    if (key.icon != null) return Icon(key.icon, size, color)
+    val sign = stringResource(key.sign)
     Words(sign, signStyle(sign), color)
 }
+
+/** The icon of an [app], or the first letter of its name when it has none. */
+@Composable
+fun AppSign(
+    app: TvApp,
+    size: Dp,
+    color: Color,
+    signStyle: (String) -> TextStyle,
+    around: Modifier = Modifier,
+    strength: Float = 1f,
+) =
+    AppIcon(app.id, size, around, strength) {
+        val letter = app.name.take(1)
+        Words(letter, signStyle(letter), color)
+    }
 
 @Composable
 private fun Title(text: String, modifier: Modifier = Modifier) =
     Words(text, Type.heading, LocalLook.current.quiet, modifier.padding(start = Sizes.besideHeading))
 
-/** All keys, to put one in the spot of [panel]. */
+/**
+ * All keys, to put one at [place]. With [panel], the apps of its TV come first. Until it has any, "App" leads there.
+ */
 @Composable
-fun ColumnScope.KeyList(panel: Panel.Keys, remotes: Remotes) {
-    val place = panel.place
+fun ColumnScope.KeyList(place: Place, remotes: Remotes, panel: Panel.Apps? = null) {
     val look = LocalLook.current
-    val text = remember { TextFieldState() }
-    val sought = text.text.trim()
+    val search = remember { AppSearch() }
+    val sought = search.sought
+    val hasApps = panel != null && panel.apps.isNotEmpty()
     val resources = LocalResources.current
     val language = LocalConfiguration.current.locales
     val groups =
-        remember(sought, language) {
+        remember(sought, language, hasApps) {
             KeyGroups.associateWith { group ->
-                    group.keys.filter { resources.getString(it.name).contains(sought, ignoreCase = true) }
+                    group.keys.filter {
+                        (it !== AnApp || !hasApps) && resources.getString(it.name).contains(sought, ignoreCase = true)
+                    }
                 }
                 .filterValues { it.isNotEmpty() }
         }
+    val apps = remember(sought, search.wantsAll, panel) { panel?.let(search::found).orEmpty() }
     val tvs by remotes.tvs.collectAsState()
-    val chosen = place.key?.takeIf { it.app == null }
+    val chosen = place.key
     Title(place.title())
     Spacer(Modifier.height(Sizes.underHeading))
-    Search(text)
+    Search(search.text)
     Spacer(Modifier.height(Sizes.aboveKeys))
-    // Another search starts at its top.
-    val scroll = remember(sought) { LazyListState() }
-    LazyColumn(
-        Modifier.weight(1f).clip(RoundedCornerShape(Sizes.tileCorner)),
-        scroll,
-        verticalArrangement = Arrangement.spacedBy(Sizes.sheetGap),
-    ) {
+    if (panel?.failed == true && !hasApps) NotAnswering()
+    // Another search starts at its top, and so does the list when the apps come above the keys.
+    TileGrid(remember(sought, hasApps) { LazyGridState() }, Modifier.weight(1f)) {
+        fun heading(name: Int, isFirst: Boolean) =
+            wholeRow("heading $name") {
+                // The gap between the rows is there too.
+                val above = if (isFirst) 0.dp else Sizes.aboveHeading - Sizes.sheetGap
+                Title(
+                    stringResource(name),
+                    Modifier.padding(top = above, bottom = Sizes.underHeading - Sizes.sheetGap),
+                )
+            }
+        if (panel != null && hasApps) {
+            if (apps.isNotEmpty()) heading(R.string.apps, isFirst = true)
+            appTiles(apps, panel, remotes)
+            if (!panel.isShield) moreApps(search, panel, remotes)
+        }
         for ((group, keys) in groups) {
-            if (group.name != null)
-                item(contentType = group.name) {
-                    // The gap between the rows is there too.
-                    val above = Sizes.aboveHeading - Sizes.sheetGap
-                    Title(
-                        stringResource(group.name),
-                        Modifier.padding(top = above, bottom = Sizes.underHeading - Sizes.sheetGap),
-                    )
-                }
-            items(keys.chunked(IN_A_ROW), key = { it.first().code }) { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(Sizes.sheetGap)) {
-                    for (key in row) {
-                        val color = if (key.code == chosen?.code) look.of(tvs.of(chosen)?.saved) else null
-                        KeyTile(key, color) { remotes.pick(key.code) }
-                    }
-                    repeat(IN_A_ROW - row.size) { Spacer(Modifier.weight(1f)) }
-                }
+            val name = group.name ?: R.string.keys.takeIf { hasApps }
+            if (name != null) heading(name, isFirst = !hasApps && group.name == null)
+            items(keys, { it.code }, contentType = { "key" }) { key ->
+                val isChosen = chosen != null && chosen.app == null && chosen.code == key.code
+                KeyTile(key, if (isChosen) look.of(tvs.of(chosen)?.saved) else null) { remotes.pick(key.code) }
             }
         }
     }
 }
 
+/** [spoken] also stands in the empty field. [onSearch] is for the search key of the keyboard. */
 @Composable
-private fun Search(text: TextFieldState) {
+fun Search(text: TextFieldState, spoken: String = stringResource(R.string.search), onSearch: () -> Unit = {}) {
     val look = LocalLook.current
     val focus = LocalFocusManager.current
-    val spoken = stringResource(R.string.search)
     BasicTextField(
         text,
         Modifier.fillMaxWidth()
@@ -185,7 +209,10 @@ private fun Search(text: TextFieldState) {
             .semantics { contentDescription = spoken },
         textStyle = Type.search.copy(color = look.ink),
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-        onKeyboardAction = { focus.clearFocus() },
+        onKeyboardAction = {
+            focus.clearFocus()
+            onSearch()
+        },
         lineLimits = TextFieldLineLimits.SingleLine,
         cursorBrush = SolidColor(look.ink),
         decorator = { letters ->
@@ -202,12 +229,12 @@ private fun Search(text: TextFieldState) {
 
 /** [chosen] is the colour of the TV that the key is for, when it is the one in the spot. */
 @Composable
-private fun RowScope.KeyTile(key: TvKey, chosen: TvColor?, onPick: () -> Unit) {
+private fun KeyTile(key: TvKey, chosen: TvColor?, onPick: () -> Unit) {
     val look = LocalLook.current
     val name = stringResource(key.name)
     Key(
         name,
-        Modifier.weight(1f).height(Sizes.keyTile).semantics { selected = chosen != null },
+        Modifier.fillMaxWidth().height(Sizes.keyTile).semantics { selected = chosen != null },
         chosen?.fill ?: look.raised,
         corner = Sizes.tileCorner,
         pressedCorner = Sizes.pressedTile,
@@ -222,7 +249,7 @@ private fun RowScope.KeyTile(key: TvKey, chosen: TvColor?, onPick: () -> Unit) {
             if (key.isItsSign) {
                 Words(name, Type.tileSign, ink, lines = 2)
             } else {
-                KeySign(key, null, Sizes.tileIcon, chosen?.onFill ?: look.connected.icon) { Type.tileSign }
+                KeySign(key, Sizes.tileIcon, chosen?.onFill ?: look.connected.icon) { Type.tileSign }
                 Words(name, Type.tileName, ink, lines = 2)
             }
         }
@@ -231,7 +258,7 @@ private fun RowScope.KeyTile(key: TvKey, chosen: TvColor?, onPick: () -> Unit) {
 
 /** What the spot at [place] has for a single press and for a long one. */
 @Composable
-fun ColumnScope.InSpot(place: Place, remotes: Remotes, question: TvQuestion) {
+fun ColumnScope.InSpot(place: Place.InSpot, remotes: Remotes, question: TvQuestion) {
     val tvs by remotes.tvs.collectAsState()
     Column(
         Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
@@ -246,7 +273,14 @@ fun ColumnScope.InSpot(place: Place, remotes: Remotes, question: TvQuestion) {
                 Spacer(Modifier.height(Sizes.underHeading))
                 when {
                     key != null ->
-                        KeyAndTv(one, key.known, key.app, tvs.of(key), question, { remotes.openKeys(one) }) {
+                        KeyAndTv(
+                            one,
+                            key.known,
+                            key.app,
+                            tvs.of(key).takeUnless { key.isPhones },
+                            question,
+                            { remotes.openKeys(one) },
+                        ) {
                             remotes.empty(one)
                         }
                     isLong -> Usual(Modifier.under(question)) { remotes.openKeys(one) }
@@ -259,7 +293,7 @@ fun ColumnScope.InSpot(place: Place, remotes: Remotes, question: TvQuestion) {
 
 /** The apps of [panel]'s TV, to put one in its spot. */
 @Composable
-fun ColumnScope.AppsForSpot(panel: Panel.Apps, place: Place, remotes: Remotes, question: TvQuestion) {
+fun ColumnScope.AppsForSpot(panel: Panel.Apps, place: Place.InSpot, remotes: Remotes, question: TvQuestion) {
     Title(place.title(), Modifier.under(question))
     Spacer(Modifier.height(Sizes.underHeading))
     KeyAndTv(place, AnApp, null, panel.tv, question, { remotes.openKeys(place, panel.tv) })
@@ -267,10 +301,10 @@ fun ColumnScope.AppsForSpot(panel: Panel.Apps, place: Place, remotes: Remotes, q
     Column(Modifier.weight(1f).under(question)) { AppTiles(panel, remotes) }
 }
 
-/** A key, and the [tv] that it controls. With [onEmpty] it has a cross that takes the key away. */
+/** A key, and the [tv] that it controls, if it does. With [onEmpty] it has a cross that takes the key away. */
 @Composable
 private fun KeyAndTv(
-    place: Place,
+    place: Place.InSpot,
     key: TvKey,
     app: TvApp?,
     tv: Tv?,
@@ -280,7 +314,8 @@ private fun KeyAndTv(
 ) {
     val look = LocalLook.current
     val name = app?.name ?: stringResource(key.name)
-    val top = RoundedCornerShape(Sizes.blockCorner, Sizes.blockCorner, Sizes.innerCorner, Sizes.innerCorner)
+    val under = if (tv != null) Sizes.innerCorner else Sizes.blockCorner
+    val top = RoundedCornerShape(Sizes.blockCorner, Sizes.blockCorner, under, under)
     val bottom = RoundedCornerShape(Sizes.innerCorner, Sizes.innerCorner, Sizes.blockCorner, Sizes.blockCorner)
     Column(verticalArrangement = Arrangement.spacedBy(Sizes.blockGap)) {
         Box(Modifier.under(question)) {
@@ -289,7 +324,8 @@ private fun KeyAndTv(
             BlockRow(name, Modifier.clip(top), onKey, end) {
                 if (app != null || !key.isItsSign)
                     Box(Modifier.widthIn(min = Sizes.blockIcon)) {
-                        KeySign(key, app, Sizes.blockIcon, look.connected.icon) { Type.ownKey }
+                        if (app == null) KeySign(key, Sizes.blockIcon, look.connected.icon) { Type.ownKey }
+                        else AppSign(app, Sizes.blockAppIcon, look.connected.icon, { Type.ownKey })
                     }
                 Words(name, Type.ownKey, look.ink, Modifier.weight(1f))
             }

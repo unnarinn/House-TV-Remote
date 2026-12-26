@@ -559,6 +559,10 @@ class TvConnection(
                     if (isCurrent() && selected) this@TvConnection.textChanged(counter, text, byPhone)
                 }
 
+                override fun appRefused(id: String) = post {
+                    if (isCurrent()) hold(Once.App) { link?.openAppPage(id) }
+                }
+
                 override fun closed() = post { if (isCurrent()) lost() }
 
                 private fun isCurrent() = link != null && linkNumber == number
