@@ -26,7 +26,9 @@ import kotlin.math.sin
 
 /**
  * The colours of the remote itself. [dial] is a gradient from top to bottom. [homeLight] is the middle of the light
- * behind the icon of Home. [logo] is how much there is of the icons of apps, which have colours of their own.
+ * behind the icon of Home. [pressedRound] is also for the spots and the favorites bar, [pressedArrow] lies on top of
+ * the colour of an arrow or the selector, and [pressedIcon] is for Select too. [logo] is how much there is of the icons
+ * of apps, which have colours of their own.
  */
 class Greys(
     val dial: Pair<Color, Color>,
@@ -34,6 +36,10 @@ class Greys(
     val icon: Color,
     val power: Color,
     val homeLight: Color,
+    val pressed: Color,
+    val pressedRound: Color,
+    val pressedArrow: Color,
+    val pressedIcon: Color,
     val logo: Float,
 )
 
@@ -45,6 +51,10 @@ fun between(from: Greys, to: Greys, part: Float) =
         lerp(from.icon, to.icon, part),
         lerp(from.power, to.power, part),
         lerp(from.homeLight, to.homeLight, part),
+        lerp(from.pressed, to.pressed, part),
+        lerp(from.pressedRound, to.pressedRound, part),
+        lerp(from.pressedArrow, to.pressedArrow, part),
+        lerp(from.pressedIcon, to.pressedIcon, part),
         lerp(from.logo, to.logo, part),
     )
 
@@ -142,6 +152,10 @@ private val Dark =
                 icon = Color(0xffcdd0d6),
                 power = Color(0xfff45a56),
                 homeLight = Color(0x14cdd0d6),
+                pressed = Color(0xff46484e),
+                pressedRound = Color(0xff292a2e),
+                pressedArrow = Color(0x12ffffff),
+                pressedIcon = Color(0xfff2f3f5),
                 logo = 1f,
             ),
         notConnected =
@@ -151,6 +165,10 @@ private val Dark =
                 icon = Color(0xff2a2c2f),
                 power = Color(0xff83312e),
                 homeLight = Color(0x00cdd0d6),
+                pressed = Color(0xff1e1f22),
+                pressedRound = Color(0xff1a1b1d),
+                pressedArrow = Color(0x0affffff),
+                pressedIcon = Color(0xff3a3c41),
                 logo = .2f,
             ),
         screen = Color(0xff080809),
@@ -192,6 +210,10 @@ private val Light =
                 icon = Color(0xff74777f),
                 power = Color(0xffd4302e),
                 homeLight = Color(0xd1ffffff),
+                pressed = Color(0xffd3d6db),
+                pressedRound = Color(0xffe3e5e9),
+                pressedArrow = Color(0x0d000000),
+                pressedIcon = Color(0xff1b1c1f),
                 logo = 1f,
             ),
         notConnected =
@@ -201,6 +223,10 @@ private val Light =
                 icon = Color(0xffdcdee1),
                 power = Color(0xffef958b),
                 homeLight = Color(0x00ffffff),
+                pressed = Color(0xffeceef0),
+                pressedRound = Color(0xfff0f1f3),
+                pressedArrow = Color(0x08000000),
+                pressedIcon = Color(0xffc6c9ce),
                 logo = .25f,
             ),
         screen = Color.White,

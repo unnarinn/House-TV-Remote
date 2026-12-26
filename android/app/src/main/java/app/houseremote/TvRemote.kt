@@ -234,7 +234,7 @@ private fun RoundKey(
     greys: Greys,
     modifier: Modifier = Modifier,
     color: Color = greys.icon,
-    pressedColor: Color = LocalLook.current.ink,
+    pressedColor: Color = greys.pressedIcon,
     line: () -> Color = { Color.Transparent },
     onKey: (Press) -> Unit,
 ) =
@@ -242,7 +242,7 @@ private fun RoundKey(
         label,
         modifier.size(Sizes.top),
         greys.button,
-        LocalLook.current.raised,
+        greys.pressedRound,
         round = true,
         line = line,
         onKey = onKey,
@@ -253,7 +253,6 @@ private fun RoundKey(
 /** Its edge lights up for a moment on each press, like the light on a real remote. */
 @Composable
 private fun PowerKey(greys: Greys, modifier: Modifier, onPress: () -> Unit) {
-    val red = LocalLook.current.connected.power
     var presses by remember { mutableIntStateOf(0) }
     val light = remember { Animatable(0f) }
     LaunchedEffect(presses) { if (presses > 0) light.animateTo(0f, pulse(light.value)) }
@@ -264,12 +263,12 @@ private fun PowerKey(greys: Greys, modifier: Modifier, onPress: () -> Unit) {
         modifier.dropShadow(CircleShape) {
             radius = Sizes.light.toPx()
             spread = -Sizes.lightInwards.toPx()
-            color = red
+            color = greys.power
             alpha = light.value
         },
         color = greys.power,
         pressedColor = greys.power,
-        line = { red.copy(alpha = light.value) },
+        line = { greys.power.copy(alpha = light.value) },
     ) {
         presses++
         onPress()
@@ -299,7 +298,7 @@ private fun Selector(
         listOfNotNull(name, word).joinToString(),
         modifier,
         surface,
-        look.pressedArrow.compositeOver(surface),
+        (if (filled) look.connected else look.notConnected).pressedArrow.compositeOver(surface),
         pressedCorner = Dp.Infinity,
         line = { line },
         hold = hold,
@@ -426,8 +425,8 @@ private fun Keys(
         hold: Hold = Hold.No,
         onKey: (Press) -> Unit,
     ) =
-        Key(label, place, greys.button, light = light, hold = hold, onKey = onKey) { pressed ->
-            Icon(icon, iconSize, if (pressed) LocalLook.current.ink else greys.icon)
+        Key(label, place, greys.button, greys.pressed, light = light, hold = hold, onKey = onKey) { pressed ->
+            Icon(icon, iconSize, if (pressed) greys.pressedIcon else greys.icon)
         }
 
     Column(verticalArrangement = Arrangement.spacedBy(Sizes.rowGap * scale)) {

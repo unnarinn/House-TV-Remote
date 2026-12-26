@@ -96,6 +96,7 @@ fun VoiceKey(modifier: Modifier, greys: Greys, voice: Voice?, eclipse: Eclipse, 
         stringResource(R.string.voice),
         modifier.semantics { selected = listens },
         surface,
+        greys.pressed,
         line = { line },
         hold = Hold.Repeat,
         over = { shape ->
@@ -106,7 +107,7 @@ fun VoiceKey(modifier: Modifier, greys: Greys, voice: Voice?, eclipse: Eclipse, 
         },
         onKey = { if (it == Press.Tap) onVoice() },
     ) { pressed ->
-        Mic(eclipse, if (pressed && !listens) LocalLook.current.ink else icon)
+        Mic(eclipse, if (pressed && !listens) greys.pressedIcon else icon)
     }
 }
 

@@ -125,14 +125,14 @@ private fun RowScope.Favorite(
                 // On a card, an empty place has only its line.
                 .drawBehind { drawRect(greys.button, alpha = if (key == null) 1 - card() else 1f) },
             Color.Transparent,
-            look.raised,
+            greys.pressedRound,
             corner = 0.dp,
             pressedCorner = 0.dp,
             hold = if (bar.isCard || key == null) Hold.No else Spot(key).hold,
             onKey = { bar.onFavorite(tv, index, it) },
         ) { pressed ->
             Box(growing(key), Alignment.Center) {
-                val color = if (pressed) look.ink else greys.icon
+                val color = if (pressed) greys.pressedIcon else greys.icon
                 if (key == null) Icon(R.drawable.add, Sizes.emptyBarIcon, if (isBeingFilled) plain else look.quiet)
                 else FavoriteSign(key, tv.saved.favorites.size, color, greys.logo)
             }

@@ -109,7 +109,7 @@ private fun Spot(tv: Tv, index: Int, greys: Greys, spots: SpotLook, card: () -> 
                     if (other == null || other === tv) name else "$name, ${other.name}",
                     Modifier.matchParentSize().then(growing(shown)),
                     greys.button,
-                    look.raised,
+                    greys.pressedRound,
                     round = true,
                     hold = if (spots.isCard) Hold.No else spot.hold,
                     held = look.of(spots.tvs.of(spot.long)?.saved).held,
@@ -117,7 +117,7 @@ private fun Spot(tv: Tv, index: Int, greys: Greys, spots: SpotLook, card: () -> 
                 ) { pressed ->
                     val isOwn = other == null || other === tv
                     val (color, logo) = if (isOwn) greys.icon to greys.logo else colorsOf(other)
-                    val now = if (pressed && other === tv) look.ink else color
+                    val now = if (pressed && other === tv) greys.pressedIcon else color
                     if (shown.app == null) KeySign(shown.known, Sizes.spotIcon, now, Type::spotSign)
                     else SpotApp(shown.app, now, logo, ring = color.takeUnless { isOwn })
                 }

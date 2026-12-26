@@ -57,7 +57,6 @@ fun Dial(
     modifier: Modifier = Modifier,
     onKey: (Int, Press) -> Unit,
 ) {
-    val look = LocalLook.current
     val unit = size / DialParts.WIDTH
     var pressed by remember { mutableStateOf<Alignment?>(null) }
     val towards =
@@ -89,14 +88,14 @@ fun Dial(
                 Modifier.align(at)
                     .then(if (tall) Modifier.size(size / 2, size) else Modifier.size(size, size / 2))
                     .clip(shape)
-                    .background(if (pressed == at) look.pressedArrow else Color.Transparent)
+                    .background(if (pressed == at) greys.pressedArrow else Color.Transparent)
                     .touch(Hold.Repeat, { pressed = if (it) at else null }, onKey = { onKey(code, it) }),
             ) {
                 // The four touch areas overlap as rectangles, so only the arrow itself is what a screen reader finds.
                 Box(
                     Modifier.align(at).padding(unit * DialParts.ARROW_TO_EDGE).spoken(label) { onKey(code, it) },
                 ) {
-                    Icon(icon, unit * DialParts.ARROW, if (pressed == at) look.ink else greys.icon)
+                    Icon(icon, unit * DialParts.ARROW, if (pressed == at) greys.pressedIcon else greys.icon)
                 }
             }
         }
@@ -104,7 +103,7 @@ fun Dial(
         Arrow(stringResource(R.string.down), Code.DOWN, R.drawable.down, Alignment.BottomCenter, DownPart)
         Arrow(stringResource(R.string.left), Code.LEFT, R.drawable.left, Alignment.CenterStart, LeftPart)
         Arrow(stringResource(R.string.right), Code.RIGHT, R.drawable.right, Alignment.CenterEnd, RightPart)
-        Select(unit, greys.icon, eclipse, Modifier.align(Alignment.Center)) { onKey(Code.SELECT, it) }
+        Select(unit, greys, eclipse, Modifier.align(Alignment.Center)) { onKey(Code.SELECT, it) }
         var lastCircle by remember { mutableStateOf(circle) }
         if (circle != null) lastCircle = circle // what goes round while it fades away
         AnimatedVisibility(
@@ -146,7 +145,7 @@ private val RightPart = GenericShape { s, _ ->
 
 /** The gap round it belongs to it, so a near miss is not an arrow. */
 @Composable
-private fun Select(unit: Dp, color: Color, eclipse: Eclipse, modifier: Modifier, onKey: (Press) -> Unit) {
+private fun Select(unit: Dp, greys: Greys, eclipse: Eclipse, modifier: Modifier, onKey: (Press) -> Unit) {
     val look = LocalLook.current
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) PRESSED_ROUND else 1f, tween(200, easing = Bounce), label = "select")
@@ -167,7 +166,7 @@ private fun Select(unit: Dp, color: Color, eclipse: Eclipse, modifier: Modifier,
                     scaleY = scale
                 }
                 .clip(CircleShape)
-                .background(if (pressed) look.ink else color)
+                .background(if (pressed) greys.pressedIcon else greys.icon)
                 .drawBehind { drawShade(eclipse, look.screen) },
         )
     }
