@@ -182,9 +182,14 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
                         }
                     }
                 }
-                val underHead = with(LocalDensity.current) { headHeight.toDp() } + Sizes.edge + Sizes.menuTop
+                val underLine =
+                    with(LocalDensity.current) { headHeight.toDp() } + Sizes.edge + Sizes.toLine + Sizes.line
                 Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
-                    TvMenu(remotes, panel is Panel.Menu, Modifier.insideTheBars().padding(top = underHead)) {
+                    TvMenu(
+                        remotes,
+                        panel is Panel.Menu,
+                        Modifier.insideTheBars().padding(top = underLine + Sizes.menuTop),
+                    ) {
                         held = it
                     }
                 }

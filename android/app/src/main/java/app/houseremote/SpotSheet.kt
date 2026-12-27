@@ -369,13 +369,15 @@ private fun Controls(tv: Tv, isAsked: Boolean, modifier: Modifier, onAsk: (Rect)
             ) {
                 val quiet = color.onFill.copy(alpha = CONTROLS_STRENGTH)
                 Words(controls, Type.controls, quiet, Modifier.alignByBaseline())
-                Words(tv.name, Type.tvName, color.onFill, Modifier.alignByBaseline())
+                Words(tv.name, Type.controlsTv, color.onFill, Modifier.alignByBaseline())
             }
             Icon(
                 R.drawable.down,
                 Sizes.blockIcon,
                 color.onFill,
-                Modifier.align(Alignment.CenterEnd).padding(end = Sizes.besideArrow).graphicsLayer { rotationZ = turn },
+                Modifier.align(Alignment.CenterEnd).padding(end = Sizes.besideBlockArrow).graphicsLayer {
+                    rotationZ = turn
+                },
             )
         }
     }

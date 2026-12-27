@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,12 +43,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
@@ -61,10 +68,14 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.Status
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** How much is left of Mute, Power and the arrow when the remote is a quarter of its way to being a card: nothing. */
 private const val GONE_BY = 4
+
+/** How strong the arrow is beside the name. */
+private const val ARROW_STRENGTH = .75f
 
 @Composable
 fun Status.word() =
@@ -138,6 +149,9 @@ fun TvRemote(
         )
     val selectorLeft by
         animateFloatAsState(if (isFaded && !menuOpen) look.faded else 1f, tween(250), label = "selector")
+    val isConnected = status == Status.Connected
+    var isNameHeld by remember { mutableStateOf(false) }
+    val held by heldPart(isNameHeld && tv != null)
 
     // What lies under something else cannot be touched, so a screen reader leaves it out.
     fun Modifier.outOfReach(isCovered: Boolean) = if (isCovered || spots.isCard) clearAndSetSemantics {} else this
@@ -146,7 +160,14 @@ fun TvRemote(
         Box(Modifier.fillMaxSize().background(look.screen), Alignment.TopCenter) {
             Column(Modifier.insideTheBars().padding(horizontal = Sizes.side, vertical = Sizes.edge)) {
                 // Over the D-pad, because the first TV comes from there.
-                Box(Modifier.zIndex(1f).fillMaxWidth().onSizeChanged { onHead(it.height) }) {
+                Box(
+                    Modifier.zIndex(1f)
+                        .fillMaxWidth()
+                        .onSizeChanged { onHead(it.height) }
+                        .nameLine(greys.line, tvColor, isConnected || tv == null, { held }, card) {
+                            selectorLeft * (1 - first.value)
+                        },
+                ) {
                     val beside =
                         Modifier.outOfReach(open != null || isFirst).graphicsLayer {
                             alpha = remoteLeft * leftOnCard(card())
@@ -166,7 +187,7 @@ fun TvRemote(
                             word = status?.word(),
                             open = menuOpen,
                             color = tvColor,
-                            filled = status == Status.Connected || tv == null,
+                            isConnected = isConnected || tv == null,
                             hold = if (tv != null) Hold.Open else Hold.No,
                             card = card,
                             isFirst = isFirst,
@@ -174,7 +195,11 @@ fun TvRemote(
                             Modifier.outOfReach(open != null && !menuOpen)
                                 .selectorPlace(card) { first.value }
                                 .graphicsLayer { alpha = selectorLeft },
-                            actions,
+                            onPressed = {
+                                isNameHeld = it
+                                actions.onSelectorPressed(it)
+                            },
+                            onKey = actions.onSelector,
                         )
                     }
                     PowerKey(greys, beside.align(Alignment.CenterEnd), actions.onPower)
@@ -226,19 +251,38 @@ private fun Modifier.selectorPlace(card: () -> Float, first: () -> Float) = layo
     }
 }
 
-/** The name in the middle of the selector, with room for the arrow. On a card it is bigger and there is no arrow. */
-private fun Modifier.namePlace(card: () -> Float) = layout { measurable, constraints ->
-    val scale = lerp(1f, CardParts.NAME_SIZE, card())
-    val beside = lerp(Sizes.besideName, CardParts.besideName, card()).roundToPx()
-    val room = ((constraints.maxWidth - 2 * beside) / scale).toInt().coerceAtLeast(0)
-    val name = measurable.measure(Constraints(maxWidth = room))
-    layout(constraints.maxWidth, name.height) {
-        name.placeWithLayer((constraints.maxWidth - name.width) / 2, 0) {
-            scaleX = scale
-            scaleY = scale
+/**
+ * The name with the [arrow] right beside it, together in the middle of the selector. On a card the name is bigger and
+ * has the middle for itself, as it does before the [first] TV.
+ */
+@Composable
+private fun NameWithArrow(
+    card: () -> Float,
+    first: () -> Float,
+    name: @Composable () -> Unit,
+    arrow: @Composable () -> Unit,
+) =
+    Layout({
+        Box { name() }
+        Box { arrow() }
+    }) { (nameBox, arrowBox), constraints ->
+        val width = constraints.maxWidth
+        val alone = max(card(), first())
+        val scale = lerp(1f, CardParts.NAME_SIZE, card())
+        val down = arrowBox.measure(Constraints())
+        val forArrow = (down.width + (Sizes.toArrow - Sizes.arrowAir).roundToPx()) * (1 - alone)
+        val room = width - forArrow - 2 * CardParts.besideName.toPx() * alone
+        val words = nameBox.measure(Constraints(maxWidth = (room / scale).toInt().coerceAtLeast(0)))
+        val height = max(words.height, down.height)
+        layout(width, height) {
+            val start = ((width - forArrow - words.width) / 2).roundToInt()
+            words.placeWithLayer(start, (height - words.height) / 2) {
+                scaleX = scale
+                scaleY = scale
+            }
+            down.place(start + words.width + Sizes.toArrow.roundToPx(), (height - down.height) / 2)
         }
     }
-}
 
 /** Breathes once when [tv] is turned on or off. */
 @Composable
@@ -274,7 +318,7 @@ private fun RoundKey(
     Key(
         label,
         modifier.size(Sizes.top),
-        greys.button,
+        greys.pressedRound.copy(alpha = 0f),
         greys.pressedRound,
         round = true,
         line = line,
@@ -289,28 +333,38 @@ private fun PowerKey(greys: Greys, modifier: Modifier, onPress: () -> Unit) {
     var presses by remember { mutableIntStateOf(0) }
     val light = remember { Animatable(0f) }
     LaunchedEffect(presses) { if (presses > 0) light.animateTo(0f, pulse(light.value)) }
-    RoundKey(
-        R.drawable.power,
-        stringResource(R.string.power),
-        greys,
-        modifier.dropShadow(CircleShape) {
-            radius = Sizes.light.toPx()
-            spread = -Sizes.lightInwards.toPx()
-            color = greys.power
-            alpha = light.value
-        },
-        color = greys.power,
-        pressedColor = greys.power,
-        line = { greys.power.copy(alpha = light.value) },
-    ) {
-        presses++
-        onPress()
+    Box(modifier) {
+        Spacer(
+            Modifier.matchParentSize().outside(CircleShape).dropShadow(CircleShape) {
+                radius = Sizes.light.toPx()
+                spread = -Sizes.lightInwards.toPx()
+                color = greys.power
+                alpha = light.value
+            },
+        )
+        RoundKey(
+            R.drawable.power,
+            stringResource(R.string.power),
+            greys,
+            color = greys.power,
+            pressedColor = greys.power,
+            line = { greys.power.copy(alpha = light.value) },
+        ) {
+            presses++
+            onPress()
+        }
     }
 }
 
+/** Leaves out what is drawn inside the [shape], for a light round something that can be seen through. */
+private fun Modifier.outside(shape: Shape) = drawWithCache {
+    val inside = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+    onDrawWithContent { clipPath(inside, ClipOp.Difference) { this@onDrawWithContent.drawContent() } }
+}
+
 /**
- * The TV that gets the keys. Opens the menu of all TVs, and held, all remotes side by side. Before the [first] TV it is
- * drawn as one, and the same touch leads to adding it.
+ * The TV that gets the keys. Opens the menu of all TVs, and held, all remotes side by side. It is only a name, over the
+ * [nameLine]. Before the [first] TV it is drawn as one, and the same touch leads to adding it.
  */
 @Composable
 private fun Selector(
@@ -318,73 +372,70 @@ private fun Selector(
     word: String?,
     open: Boolean,
     color: TvColor,
-    filled: Boolean,
+    isConnected: Boolean,
     hold: Hold,
     card: () -> Float,
     isFirst: Boolean,
     first: () -> Float,
     modifier: Modifier,
-    actions: RemoteActions,
+    onPressed: (Boolean) -> Unit,
+    onKey: (Press) -> Unit,
 ) {
     val look = LocalLook.current
     val turn by animateFloatAsState(if (open) 180f else 0f, tween(300, easing = Settle), label = "arrow")
-    val surface by
-        animateColorAsState(
-            when {
-                isFirst -> color.fill.copy(alpha = 0f)
-                filled -> color.fill
-                else -> look.notConnected.button
-            },
-            tween(300),
-            label = "surface",
-        )
     val text by
         animateColorAsState(
             when {
                 isFirst -> color.plain
-                filled -> color.onFill
+                isConnected -> color.onFill
                 else -> color.muted
             },
             tween(300),
             label = "text",
         )
-    val line by animateColorAsState(if (filled && !isFirst) color.fill else color.line, tween(300), label = "line")
-    val corner = if (first() > 0f) firstTvCorner(first()) else Dp.Infinity
+    val pressed = look.connected.pressedArrow.let { it.copy(alpha = it.alpha * first()) }
+    // Nothing shows where the button ends, and round corners would cut into a long name.
+    val corner = if (first() > 0f) firstTvCorner(first()) else 0.dp
     FirstTv(color, first, modifier) {
         Key(
             listOfNotNull(name, word).joinToString(),
-            color = surface,
-            pressedColor = (if (filled) look.connected else look.notConnected).pressedArrow.compositeOver(surface),
+            color = pressed.copy(alpha = 0f),
+            pressedColor = pressed,
             corner = corner,
             pressedCorner = corner,
-            line = { line },
+            line = { color.line.copy(alpha = first()) },
             hold = hold,
-            held = color.held,
-            onPressed = actions.onSelectorPressed,
-            onKey = actions.onSelector,
+            onPressed = onPressed,
+            onKey = onKey,
         ) {
-            Box(Modifier.fillMaxWidth(), Alignment.Center) {
-                Column(Modifier.namePlace(card), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (first() > 0f)
-                        Icon(
-                            R.drawable.add,
-                            FirstTvParts.plus * first(),
-                            text,
-                            Modifier.padding(bottom = FirstTvParts.underPlus * first()),
-                        )
-                    Words(name, Type.tvName, text, least = Type.leastTvName)
-                    if (word != null) Words(word, Type.state, look.underTvName)
-                }
-                Icon(
-                    R.drawable.down,
-                    Sizes.topIcon,
-                    text,
-                    Modifier.align(Alignment.CenterEnd).padding(end = Sizes.besideArrow).graphicsLayer {
-                        rotationZ = turn
-                        alpha = leftOnCard(card()) * (1 - first())
-                    },
-                )
-            }
+            NameWithArrow(
+                card,
+                first,
+                name = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (first() > 0f)
+                            Icon(
+                                R.drawable.add,
+                                FirstTvParts.plus * first(),
+                                text,
+                                Modifier.padding(bottom = FirstTvParts.underPlus * first()),
+                            )
+                        Words(name, Type.tvName, text, least = Type.leastTvName)
+                        if (word != null) Words(word, Type.state, look.underTvName)
+                    }
+                },
+                arrow = {
+                    Icon(
+                        R.drawable.down,
+                        Sizes.topIcon,
+                        text,
+                        Modifier.graphicsLayer {
+                            rotationZ = turn
+                            alpha = ARROW_STRENGTH * leftOnCard(card()) * (1 - first())
+                        },
+                    )
+                },
+            )
         }
     }
 }

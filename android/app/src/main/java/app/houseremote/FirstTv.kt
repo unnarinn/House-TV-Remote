@@ -52,7 +52,7 @@ fun FirstTv(color: TvColor, first: () -> Float, modifier: Modifier, button: @Com
             )
     }
 
-/** From the round ends of the selector to the corners of a TV. */
+/** From fully round, at the height of the selector, to the corners of a TV. */
 fun firstTvCorner(first: Float) = lerp(Sizes.top / 2, FirstTvParts.corner, first)
 
 /** The foot, and the light on the screen and under it. The one under it slowly gets stronger and weaker. */

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -177,6 +178,17 @@ private suspend fun AwaitPointerEventScope.waitForLift(slack: Float): Boolean {
     }
 }
 
+/** How much of the time has passed that opens something, from 0 to 1. Without animations it stays 0. */
+@Composable
+fun heldPart(isHeld: Boolean): State<Float> {
+    val rises = isHeld && ValueAnimator.areAnimatorsEnabled()
+    return animateFloatAsState(
+        if (rises) 1f else 0f,
+        if (rises) tween(HOLD_TO_OPEN_MS, easing = Spread) else tween(300),
+        label = "held",
+    )
+}
+
 /** Corners between [rest] and [pressed], and never rounder than the button's ends can be. */
 private class KeyShape(private val rest: Dp, private val pressed: Dp, private val press: Float) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) =
@@ -215,13 +227,8 @@ fun Key(
     var pressed by remember { mutableStateOf(false) }
     val press = animateFloatAsState(if (pressed) 1f else 0f, tween(160, easing = Bounce), label = "press")
     val tone = animateFloatAsState(if (pressed) 1f else 0f, if (pressed) snap() else tween(250), label = "tone")
-    val spreads = pressed && hold == Hold.Open && ValueAnimator.areAnimatorsEnabled()
-    val spread =
-        animateFloatAsState(
-            if (spreads) 1f else 0f,
-            if (spreads) tween(HOLD_TO_OPEN_MS, easing = Spread) else tween(300),
-            label = "spread",
-        )
+    val isHeld = pressed && hold == Hold.Open
+    val spread = heldPart(isHeld)
     var finger by remember { mutableFloatStateOf(0f) }
     val shapeNow = { KeyShape(corner, if (round) corner else pressedCorner, press.value) }
     Box(
@@ -250,7 +257,7 @@ fun Key(
                     val radius = max(finger, size.width - finger) / SOLID * spread.value
                     val fading =
                         Brush.radialGradient(SOLID to held, 1f to held.copy(alpha = 0f), center = from, radius = radius)
-                    drawCircle(fading, radius, from, alpha = if (spreads) 1f else spread.value)
+                    drawCircle(fading, radius, from, alpha = if (isHeld) 1f else spread.value)
                 }
                 // Half of the line is outside and cut off.
                 drawOutline(

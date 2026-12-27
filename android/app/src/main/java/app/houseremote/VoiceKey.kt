@@ -67,8 +67,8 @@ private const val ICON = 960f
 private val Louder = listOf(600f, 432f, 240f)
 
 /**
- * While the TV listens it has the selector's colours, and its mic is five bars that follow the voice. A line runs up
- * round it as the TV starts to listen, and back down when it has heard enough.
+ * While the TV listens it is filled with the TV's colour, and its mic is five bars that follow the voice. A line runs
+ * up round it as the TV starts to listen, and back down when it has heard enough.
  */
 @Composable
 fun VoiceKey(modifier: Modifier, greys: Greys, voice: Voice?, eclipse: Eclipse, onVoice: () -> Unit) {
