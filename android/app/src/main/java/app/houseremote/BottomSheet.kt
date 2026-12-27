@@ -2,7 +2,6 @@ package app.houseremote
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,9 +60,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * Comes from the bottom for a code, the apps, Google Play, a TV that cannot be reached, the settings of a remote or one
- * of its places. It stays when one follows another. [onBeside] is told where the screen was touched beside it, and
- * [onHeight] how much of the screen's height it covers.
+ * Comes from the bottom for a code, the apps, a TV that cannot be reached, the settings of a remote or one of its
+ * places. It stays when one follows another, and under a question. [onBeside] is told where the screen was touched
+ * beside it, and [onHeight] how much of the screen's height it covers.
  */
 @Composable
 fun BottomSheet(
@@ -74,9 +73,9 @@ fun BottomSheet(
     onHeight: (Float) -> Unit,
 ) {
     val beside by rememberUpdatedState(onBeside)
-    val isHere =
-        open is Panel.Code || open is Panel.Apps || open is Panel.PlaySearch || open is Panel.Away || open.isAboutCard
-    val panel = open.takeIf { isHere }
+    val under = open.underQuestion
+    val isHere = under is Panel.Code || under is Panel.Apps || under is Panel.Away || under.isAboutCard
+    val panel = under.takeIf { isHere }
     var last by remember { mutableStateOf(panel) }
     if (panel != null) last = panel // what is on the sheet while it slides away
     AnimatedVisibility(
@@ -90,28 +89,16 @@ fun BottomSheet(
         ) {
             val screen = constraints.maxHeight.toFloat()
             val shown = last
-            val isPage = shown is Panel.PlaySearch
-            val most = if (isPage) Sizes.HIGHEST_PAGE else Sizes.HIGHEST_SHEET
-            val part by animateFloatAsState(most, tween(250, easing = Settle), label = "highest")
-            val highest = maxHeight * part
+            val highest = maxHeight * Sizes.HIGHEST_SHEET
             val question = remember(shown?.javaClass, shown.place) { TvQuestion() }
-            val isCovered = question.asked != null || (shown as? Panel.RemoteSettings)?.asksToMove == true
+            val isCovered =
+                question.asked != null ||
+                    open is Panel.AddHouseTvApps ||
+                    (shown as? Panel.RemoteSettings)?.asksToMove == true
 
             @Composable
             fun Sheet(spoken: String, highest: Dp = Dp.Infinity, content: @Composable ColumnScope.() -> Unit) =
-                Sheet(
-                    spoken,
-                    highest,
-                    isPage,
-                    remotes::closePanel,
-                    // The cards stay where they are when it goes up for a page, and while a list comes down from one.
-                    {
-                        val height = it / screen
-                        if (!isPage) onHeight(if (part == most) height else minOf(height, most))
-                    },
-                    isCovered,
-                    content,
-                )
+                Sheet(spoken, highest, remotes::closePanel, { onHeight(it / screen) }, isCovered, content)
 
             CardsUnder(question)
             when (shown) {
@@ -126,8 +113,6 @@ fun BottomSheet(
                         }
                     }
                 }
-                is Panel.PlaySearch ->
-                    Sheet(stringResource(R.string.search_google_play), highest) { PlaySearch(shown, remotes) }
                 is Panel.Away ->
                     Sheet("${shown.tv.name}. ${stringResource(R.string.away)}") { SwitchAnyway(shown.tv, remotes) }
                 is Panel.RemoteSettings ->
@@ -146,14 +131,13 @@ fun BottomSheet(
 }
 
 /**
- * [spoken] is what a screen reader says when it opens. A page from elsewhere goes to the edges of the sheet, because it
- * has room on its sides already: [isPage]. What [isCovered] cannot be touched, so a screen reader leaves it out.
+ * [spoken] is what a screen reader says when it opens. What [isCovered] cannot be touched, so a screen reader leaves it
+ * out.
  */
 @Composable
 private fun Sheet(
     spoken: String,
     highest: Dp,
-    isPage: Boolean,
     close: () -> Unit,
     onHeight: (Int) -> Unit,
     isCovered: Boolean,
@@ -170,18 +154,12 @@ private fun Sheet(
             .onSizeChanged { onHeight(it.height) }
             .then(if (isCovered) Modifier.clearAndSetSemantics {} else Modifier.semantics { paneTitle = spoken })
             .graphicsLayer { translationY = pull.down.value }
-            .background(
-                if (isPage) look.page else look.sheet,
-                RoundedCornerShape(topStart = Sizes.sheetCorner, topEnd = Sizes.sheetCorner),
-            )
+            .background(look.sheet, RoundedCornerShape(topStart = Sizes.sheetCorner, topEnd = Sizes.sheetCorner))
             .pointerInput(Unit) { detectTapGestures {} } // a touch between the keys does not close the sheet
             .nestedScroll(pull)
             .draggable(rememberDraggableState(pull::by), Orientation.Vertical, onDragStopped = { pull.letGo() })
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-            .padding(top = Sizes.edge)
-            .then(
-                if (isPage) Modifier else Modifier.padding(horizontal = Sizes.sheetSide).padding(bottom = Sizes.edge),
-            ),
+            .padding(horizontal = Sizes.sheetSide, vertical = Sizes.edge),
     ) {
         Box(
             Modifier.align(Alignment.CenterHorizontally)

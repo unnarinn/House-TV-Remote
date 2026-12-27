@@ -121,9 +121,11 @@ fun TvRemote(
     val greys = between(look.notConnected, look.connected, lit)
     val tvColor = look.of(tv?.saved)
     val breath = breath(tv, status)
-    val remoteLeft by animateFloatAsState(if (open != null) look.faded else 1f, tween(250), label = "remote")
+    // A question has a black of its own over everything.
+    val isFaded = open.underQuestion != null
+    val remoteLeft by animateFloatAsState(if (isFaded) look.faded else 1f, tween(250), label = "remote")
     val selectorLeft by
-        animateFloatAsState(if (open == null || menuOpen) 1f else look.faded, tween(250), label = "selector")
+        animateFloatAsState(if (isFaded && !menuOpen) look.faded else 1f, tween(250), label = "selector")
 
     // What lies under something else cannot be touched, so a screen reader leaves it out.
     fun Modifier.outOfReach(isCovered: Boolean) = if (isCovered || spots.isCard) clearAndSetSemantics {} else this

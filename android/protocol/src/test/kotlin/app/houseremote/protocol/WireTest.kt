@@ -6,6 +6,8 @@ import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.math.BigInteger
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.net.Socket
 import java.security.KeyFactory
 import java.security.interfaces.RSAPublicKey
@@ -15,9 +17,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLProtocolException
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import okio.ByteString.Companion.toByteString
 import org.junit.After
@@ -43,7 +48,7 @@ private open class Ears : LinkListener {
 
     override fun textChanged(counter: Int, text: String, byPhone: Boolean) = Unit
 
-    override fun appRefused(id: String) = Unit
+    override fun refused(link: OpenLink) = Unit
 
     override fun closed() = Unit
 }
@@ -63,8 +68,8 @@ class WireTest {
         }
     }
 
-    private suspend fun open(me: Identity, key: String = tv.keyHash) =
-        TlsLink.open(Socket(), tv.remoteAddress, me, key, DeviceInfo(app = "test"))
+    private suspend fun open(me: Identity, key: String = tv.keyHash, newSocket: () -> Socket = ::Socket) =
+        TlsLink.open(newSocket, tv.remoteAddress, me, key, DeviceInfo(app = "test"))
 
     private fun until(what: () -> Boolean) {
         val end = System.nanoTime() + 3_000_000_000
@@ -325,41 +330,58 @@ class WireTest {
         }
     }
 
-    /** YouTube has a link in [appLinks], and Kodi has none. */
+    /** A TV that gets a package or the flag for the store with the first one takes it to its Play Store. */
     @Test
-    fun `an app is opened by a link of its own, or by its page in the TV's Play Store`() = runBlocking {
-        val phone = open(pairedPhone())
-        phone.listen(Ears())
-        phone.openApp("com.google.android.youtube.tv")
-        phone.openApp("org.xbmc.kodi")
-        until { tv.links.size == 2 }
-        val own = OpenLink("https://www.youtube.com", "com.google.android.youtube.tv", true)
-        val store = OpenLink("https://play.google.com/store/apps/details?id=org.xbmc.kodi", "com.android.vending")
-        assertEquals(listOf(own, store), tv.links)
+    fun `a link goes with nothing else, or with the app that it is for`() = runBlocking {
+        val link = open(pairedPhone())
+        link.listen(Ears())
+        link.open(OpenLink("a://b"))
+        link.open(OpenLink("a://b", "c.d", true))
+        link.send(19, Press.Tap)
+        until { tv.keys.isNotEmpty() }
+        val text = "a://b".map { it.code }
+        val bare = listOf(210, 5, 7, 10, 5) + text
+        val named = listOf(210, 5, 14, 10, 5) + text + listOf(18, 3) + "c.d".map { it.code } + listOf(24, 1)
+        assertEquals(listOf(bare, named).map { it.map(Int::toByte) }, tv.heard.filter { it[0] == bare[0].toByte() })
     }
 
+    /** Any other socket can end up on mobile data, where the TV cannot be reached. */
     @Test
-    fun `an app that refuses its link is named, but not the Play Store when it refuses a page`() = runBlocking {
-        tv.refusesLinks = true
-        for ((app, expected) in
-            listOf("com.plexapp.android" to listOf("com.plexapp.android", "closed"), "other" to listOf("closed"))) {
-            val phone = open(pairedPhone())
-            val heard = CopyOnWriteArrayList<String>()
-            phone.listen(
-                object : Ears() {
-                    override fun appRefused(id: String) {
-                        heard += id
-                    }
-
-                    override fun closed() {
-                        heard += "closed"
-                    }
-                },
-            )
-            phone.openApp(app)
-            until { "closed" in heard }
-            assertEquals(expected, heard)
+    fun `the list is picked up over the same kind of socket as everything else`() = runBlocking {
+        val sockets = CopyOnWriteArrayList<Socket>()
+        val link = open(pairedPhone()) { Socket().also { sockets += it } }
+        ServerSocket(0, 50, InetAddress.getLoopbackAddress()).use { server ->
+            thread(isDaemon = true) { server.accept().use { it.getOutputStream().write(1) } }
+            assertNull(link.pickUp(ListApps(server.localPort, ByteArray(32).toByteString())))
+            assertEquals(listOf(tv.remoteAddress.port, server.localPort), sockets.map { it.port })
         }
+    }
+
+    /** The clock stands still, so that nothing that waits for the TV is too old when this computer is slow. */
+    @Test
+    fun `a TV without House TV Apps says so, and then opens its page once`() = runBlocking {
+        val me = pairedPhone()
+        val scope = CoroutineScope(Dispatchers.Default)
+        for (hangsUp in listOf(true, false)) {
+            tv.refusesLinks = true
+            tv.hangsUp = hangsUp
+            tv.links.clear()
+            val connection = TvConnection(scope, now = { 0 }) { open(me) }
+            connection.networkFound()
+            connection.show()
+            until { connection.model.value != null }
+            assertEquals(Listing.Missing, connection.listApps())
+            tv.refusesLinks = false
+            connection.openHouseTvAppsPage()
+            until { tv.links.size == 2 }
+            connection.press(19, Press.Tap)
+            until { tv.keys.isNotEmpty() }
+            assertEquals("hangs up: $hangsUp", houseTvAppsPage, tv.links.last())
+            assertEquals(2, tv.links.size)
+            tv.keys.clear()
+            connection.close()
+        }
+        scope.cancel()
     }
 
     @Test
@@ -423,7 +445,7 @@ class WireTest {
         val socket = Socket()
         val attempt =
             async(Dispatchers.Default) {
-                TlsLink.open(socket, tv.remoteAddress, me, tv.keyHash, DeviceInfo())
+                TlsLink.open({ socket }, tv.remoteAddress, me, tv.keyHash, DeviceInfo())
             }
         until { tv.isConnected }
         attempt.cancel()

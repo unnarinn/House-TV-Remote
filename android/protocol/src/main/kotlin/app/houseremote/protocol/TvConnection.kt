@@ -1,16 +1,20 @@
 package app.houseremote.protocol
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val VOLUME_UP_KEY = 24
 private const val VOLUME_DOWN_KEY = 25
@@ -32,8 +36,14 @@ private const val SHOW_TROUBLE_MS = 1_000L
 private const val KEEP_KEY_MS = 1_000L
 private const val KEEP_KEYS = 5
 
+/** Longer, because the page of House TV Apps is asked for right after a refusal, when many TVs hang up. */
+private const val KEEP_PAGE_MS = 5_000L
+
 // Android 16 cuts the connections of an app about 5 s after it is left. This says goodbye to the TV before that.
 private const val HIDDEN_MS = 4_000L
+
+/** How long House TV Apps keeps its port open. */
+private const val LIST_MS = 10_000L
 
 private val RETRY_SELECTED_MS = listOf(0L, 250L, 500L, 1_000L, 2_000L, 5_000L)
 private val RETRY_OTHER_MS = listOf(0L, 250L, 500L, 30_000L)
@@ -64,13 +74,16 @@ class VolumeStep(val louder: Boolean)
  * again.
  *
  * [now] has to keep counting while the phone sleeps. [onApp] is told the package name of the app on the TV's screen
- * when the TV becomes the selected one, and of each new app while it is. [open] returns a link that is ready for keys.
+ * when the TV becomes the selected one, and of each new app while it is. [onRefused] is told the package name of an app
+ * that did not take its link, which for [openAppByHouseTvApps] is [HOUSE_TV_APPS]. [open] returns a link that is ready
+ * for keys.
  */
 class TvConnection(
     private val scope: CoroutineScope,
     private val now: () -> Long,
     private val log: (String) -> Unit = {},
     private val onApp: (String) -> Unit = {},
+    private val onRefused: (String) -> Unit = {},
     private val open: suspend () -> Link,
 ) {
     /** Suspect: the link is open but silent, and a replacement is on its way. */
@@ -92,8 +105,16 @@ class TvConnection(
         Enter,
     }
 
-    /** What was asked for without a connection. [send] is false when it has to wait longer. */
-    private class Held(val once: Once?, val at: Long, val send: () -> Boolean)
+    /** What could not be sent yet. It is dropped at [end]. [send] is false when it has to wait longer. */
+    private class Held(val once: Once?, val end: Long, val send: () -> Boolean)
+
+    /** One asking for the apps. The random key in its [link] tells which one a refusal belongs to. */
+    private class Question(val link: String) {
+        val sentOver = CompletableDeferred<Link>()
+
+        /** Null when what came was not the whole list. */
+        val end = CompletableDeferred<Listing?>()
+    }
 
     private val events = Channel<() -> Unit>(Channel.UNLIMITED)
     private val shown = MutableStateFlow(Status.Connected)
@@ -151,6 +172,12 @@ class TvConnection(
      */
     private var mayMissRelease = false
 
+    /**
+     * True from a refused link until the TV speaks again. Many TVs hang up right after a refusal, and what is sent
+     * until then is lost.
+     */
+    private var mayHangUp = false
+
     /** The newest time the TV was made to listen. Each has its own number, counting down from -1. */
     private var session = 0
 
@@ -170,6 +197,8 @@ class TvConnection(
     private var retries = 0
     private var rejections = 0
     private val held = ArrayDeque<Held>()
+
+    private val questions = mutableListOf<Question>()
 
     private val hidden = Timer {
         disconnect()
@@ -284,13 +313,74 @@ class TvConnection(
         }
     }
 
-    fun openApp(id: String) = post {
+    /** Opens the app with the package name [id] by its own link. Does nothing when that is not in [appLinks]. */
+    fun openApp(id: String) {
+        val link = appLinks[id] ?: return
+        openBy(OpenLink(link, id, store_if_missing = true))
+    }
+
+    /** Has House TV Apps open the app with the package name [id], which may be any app on the TV. */
+    fun openAppByHouseTvApps(id: String) = openBy(OpenLink(OPEN_APP_LINK + id))
+
+    /** Opens the page of House TV Apps in the Play Store of the TV. */
+    fun openHouseTvAppsPage() = openBy(houseTvAppsPage, KEEP_PAGE_MS)
+
+    private fun openBy(link: OpenLink, keepMs: Long = KEEP_KEY_MS) = post {
         checkSilence()
-        val open = {
-            link?.openApp(id)
-            alive()
+        if (takesLinks()) send(link) else hold(Once.App, keepMs) { send(link) }
+    }
+
+    private fun takesLinks() = phase == Phase.Ready && !mayHangUp
+
+    /**
+     * Asks House TV Apps which apps a Google TV has. This takes up to 10 s, or twice as long when something else than
+     * the list came first, and 1 s when the TV is not connected. Cancelling gives up at once. Everything else goes on
+     * meanwhile, also another call of this.
+     */
+    suspend fun listApps(): Listing = askForApps() ?: askForApps() ?: Listing.NoAnswer
+
+    /** Null when what came was not the whole list: the connection broke halfway, or another program has the port. */
+    private suspend fun askForApps(): Listing? = coroutineScope {
+        val asked = ListApps()
+        val question = Question(asked.link)
+        post { ask(question) }
+        launch {
+            val link = withTimeoutOrNull(KEEP_KEY_MS) { question.sentOver.await() }
+            if (link != null) {
+                launch { question.end.complete(link.pickUp(asked)?.let { Listing.Apps(it) }) }
+                delay(LIST_MS)
+            }
+            question.end.complete(Listing.NoAnswer)
         }
-        if (phase == Phase.Ready) open() else hold(Once.App, open)
+        try {
+            question.end.await()
+        } finally {
+            post { questions -= question }
+            coroutineContext.cancelChildren()
+        }
+    }
+
+    private fun ask(question: Question) {
+        checkSilence()
+        questions += question
+        if (takesLinks()) send(question) else hold { if (question in questions) send(question) }
+    }
+
+    private fun send(question: Question) {
+        val current = link ?: return
+        send(OpenLink(question.link))
+        question.sentOver.complete(current)
+    }
+
+    private fun refused(what: OpenLink) {
+        mayHangUp = true
+        link?.askWhetherOn() // a TV that does not hang up speaks again because of this
+        val question = questions.find { it.link == what.link }
+        when {
+            question != null -> question.end.complete(Listing.Missing)
+            what.link.startsWith(OPEN_APP_LINK) -> onRefused(HOUSE_TV_APPS)
+            what.handler in appLinks -> onRefused(what.handler)
+        }
     }
 
     /**
@@ -365,7 +455,7 @@ class TvConnection(
             hearing.value -> stopVoice()
             forget(Once.Voice) -> {} // touched again before the TV could listen
             phase == Phase.Ready -> startVoice()
-            else -> hold(Once.Voice, ::startVoice)
+            else -> hold(Once.Voice, send = ::startVoice)
         }
     }
 
@@ -492,6 +582,11 @@ class TvConnection(
         alive()
     }
 
+    private fun send(what: OpenLink) {
+        link?.open(what)
+        alive()
+    }
+
     /** Without its release, the TV would go on repeating a held key. */
     private fun release() {
         keyDown?.let { send(it, Press.Up) }
@@ -502,22 +597,22 @@ class TvConnection(
         mayMissRelease = false
     }
 
-    /** Sends it as soon as there is a connection, if that is within a second. */
-    private fun hold(once: Once? = null, send: () -> Unit) =
-        holdUntil(once) {
+    /** Sends it as soon as the TV can take it, if that is within [keepMs]. */
+    private fun hold(once: Once? = null, keepMs: Long = KEEP_KEY_MS, send: () -> Unit) =
+        holdUntil(once, keepMs) {
             send()
             true
         }
 
-    private fun holdUntil(once: Once?, send: () -> Boolean) {
+    private fun holdUntil(once: Once?, keepMs: Long = KEEP_KEY_MS, send: () -> Boolean) {
         forget(once)
-        if (held.size < KEEP_KEYS) held += Held(once, now(), send)
+        if (held.size < KEEP_KEYS) held += Held(once, now() + keepMs, send)
         hurry()
     }
 
     /** Also forgets everything that is too old. True when [once] was still waiting. */
     private fun forget(once: Once?): Boolean {
-        held.removeAll { now() - it.at >= KEEP_KEY_MS }
+        held.removeAll { now() >= it.end }
         return once != null && held.removeAll { it.once == once }
     }
 
@@ -567,6 +662,7 @@ class TvConnection(
         rejections = 0
         screenOn = fresh.screenOn
         loudness.value = fresh.volume
+        mayHangUp = false
         awaitsAnswer = false
         if (ownModel.value == null) log("is a ${fresh.model}")
         ownModel.value = fresh.model
@@ -596,9 +692,7 @@ class TvConnection(
                     if (isCurrent() && selected) this@TvConnection.textChanged(counter, text, byPhone)
                 }
 
-                override fun appRefused(id: String) = post {
-                    if (isCurrent()) hold(Once.App) { link?.openAppPage(id) }
-                }
+                override fun refused(link: OpenLink) = post { if (isCurrent()) this@TvConnection.refused(link) }
 
                 override fun closed() = post { if (isCurrent()) lost() }
 
@@ -614,6 +708,10 @@ class TvConnection(
         counter = null
         if (selected) fresh.setTyping(true)
         alive()
+        // What went over an old link may never have arrived. If it did, only one answer is taken from the port.
+        for (question in questions) {
+            if (question.sentOver.isCompleted && !question.end.isCompleted) send(question)
+        }
         sendHeld()
     }
 
@@ -637,6 +735,7 @@ class TvConnection(
 
     private fun spoke(power: Boolean?, volume: Volume?) {
         mayMissRelease = false
+        mayHangUp = false
         if (volume != null) loudness.value = volume
         if (power != null) {
             screenOn = power
@@ -651,10 +750,10 @@ class TvConnection(
             alive()
             release() // the finger may have lifted meanwhile, and the TV was not told
             sendTyped()
-            sendHeld()
         } else {
             alive()
         }
+        sendHeld()
     }
 
     /**
@@ -720,7 +819,7 @@ class TvConnection(
     private fun sendHeld() {
         val waiting = held.toList()
         held.clear()
-        for (one in waiting) if (now() - one.at < KEEP_KEY_MS && !one.send()) held += one
+        for (one in waiting) if (now() < one.end && !one.send()) held += one
     }
 
     private fun enter(next: Phase) {
@@ -738,6 +837,7 @@ class TvConnection(
             Phase.NotPaired -> {
                 trouble.stop()
                 forgetKey() // by the time there is a link again, the TV has long stopped by itself
+                questions.forEach { it.end.complete(Listing.NoAnswer) }
             }
             else -> if (!inTrouble) trouble.start(SHOW_TROUBLE_MS)
         }

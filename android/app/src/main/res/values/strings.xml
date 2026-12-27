@@ -67,9 +67,13 @@
     <string name="bar_above_dial">Above D-pad</string>
     <!-- Above the keys in that list, which stand under the apps. -->
     <string name="keys">Keys</string>
-    <!-- Under the best known apps in a list of them: shows the others too, and leads to Google Play's own search. -->
+    <!-- Under the first apps in a list of the known ones: shows the others too, and leads to the question below. -->
     <string name="all_apps">All apps</string>
-    <string name="search_google_play">Search Google Play</string>
+    <string name="my_app_is_not_listed">My app is not listed</string>
+    <!-- The question whether to add our app to a TV. %1$s is the TV's name. The other answer is "Cancel". -->
+    <string name="add_house_tv_apps">Add House TV Apps to %1$s?</string>
+    <string name="what_house_tv_apps_does">It lists all the apps on the TV, so that you can open them from here.</string>
+    <string name="open_play_store">Open Play Store</string>
     <!-- The question whether Keyboard and Apps go to spots that have other keys. %1$s is "Keyboard", "Apps" or both. -->
     <string name="move">Move %1$s?</string>
     <!-- The same for one and for two. %1$s is the keys that they would replace, such as "HDMI 1 and Subtitles". -->

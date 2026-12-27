@@ -1,6 +1,8 @@
 package app.houseremote.protocol
 
+import app.houseremote.tvapps.ListedApp
 import java.io.IOException
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.cert.X509Certificate
@@ -26,17 +28,13 @@ private const val LINKS = 512
 /** The TV's own word for "I know how loud I am". */
 private const val KNOWN = 2
 
-/** The TV could not start listening. Every other error closes the connection. */
+/** The TV could not start listening. */
 private const val VOICE_REFUSED = 8
 
 /** Samples in a second of what is said to the TV. They are 16 bits each, low byte first, in one channel. */
 const val VOICE_RATE = 16_000
 private const val ONE_CHANNEL = 16
 private const val SIXTEEN_BITS = 2
-
-/** The page of an app, which the Play Store on the TV shows. */
-private const val APP_PAGE = "https://play.google.com/store/apps/details?id="
-private const val PLAY_STORE = "com.android.vending"
 
 /** The TV ignores keys sent in the first milliseconds after it says it is ready. */
 private const val SETTLE_MS = 100L
@@ -70,8 +68,8 @@ interface LinkListener {
     /** What is in the open field now. [byPhone] when this phone wrote it. */
     fun textChanged(counter: Int, text: String, byPhone: Boolean)
 
-    /** The TV has the app with the package name [id], but that took no link. The TV closes the connection for it. */
-    fun appRefused(id: String)
+    /** No app on the TV took [link]. Many TVs close the connection right after saying so. */
+    fun refused(link: OpenLink)
 
     fun closed()
 }
@@ -112,14 +110,11 @@ interface Link {
     /** Does what Enter does in this field. */
     fun enter(field: Int, counter: Int, action: Int)
 
-    /**
-     * Opens the app with the package name [id]. When no link of it is known, or the TV does not have it, its page in
-     * the TV's Play Store opens.
-     */
-    fun openApp(id: String)
+    /** Nothing comes back when an app takes it. When none does, the TV [refuses][LinkListener.refused] it. */
+    fun open(link: OpenLink)
 
-    /** Opens the page of the app [id] in the TV's Play Store. */
-    fun openAppPage(id: String)
+    /** The apps on this TV, after the link of [asked] was opened there. See [ListApps.pickUp]. */
+    suspend fun pickUp(asked: ListApps): List<ListedApp>?
 
     /** Makes the TV say whether it is on, which also shows that everything sent before this has arrived. */
     fun askWhetherOn()
@@ -136,6 +131,8 @@ private constructor(
     override val screenOn: Boolean,
     override val volume: Volume?,
     private val inputLinks: Map<Int, String>,
+    private val address: InetAddress,
+    private val newSocket: () -> Socket,
 ) : Link {
 
     override val canListen = features and LISTENING == LISTENING
@@ -166,8 +163,7 @@ private constructor(
                     message.voice_end?.let { listener.voiceEnded(it.session_id) }
                     message.error?.let { error ->
                         if (error.code == VOICE_REFUSED) listener.voiceEnded(null)
-                        val app = error.refused?.open_link?.handler.orEmpty()
-                        if (app in appLinks) listener.appRefused(app)
+                        error.refused?.open_link?.let(listener::refused)
                     }
                     message.text_field?.let { report ->
                         report.editor?.app?.ifEmpty { null }?.let(listener::appShown)
@@ -188,7 +184,7 @@ private constructor(
     override fun send(keyCode: Int, press: Press) {
         val link = inputLinks[keyCode]
         if (link == null) outgoing += ToTv(key = KeyInject(keyCode, press.wire))
-        else if (press != Press.Up) outgoing += ToTv(open_link = OpenLink(link))
+        else if (press != Press.Up) open(OpenLink(link))
     }
 
     override fun startVoice(session: Int) {
@@ -226,14 +222,11 @@ private constructor(
         outgoing += ToTv(text_edit = TextEdit(field, counter, listOf(edit)))
     }
 
-    override fun openApp(id: String) {
-        val link = appLinks[id] ?: return openAppPage(id)
-        outgoing += ToTv(open_link = OpenLink(link, id, true))
+    override fun open(link: OpenLink) {
+        outgoing += ToTv(open_link = link)
     }
 
-    override fun openAppPage(id: String) {
-        outgoing += ToTv(open_link = OpenLink(APP_PAGE + id, PLAY_STORE))
-    }
+    override suspend fun pickUp(asked: ListApps) = asked.pickUp(address, newSocket)
 
     /** Saying goodbye to a dead connection can block, so it happens on its own thread. */
     override fun close() {
@@ -245,28 +238,34 @@ private constructor(
 
     companion object {
         /**
-         * Cancelling closes the socket, because that is the only thing that stops a blocked read. Fails with
-         * [NotPairedException] or [WrongTvException] when that is what the TV's answer means.
+         * Everything goes over sockets from [newSocket]. Cancelling closes the socket, because that is the only thing
+         * that stops a blocked read. Fails with [NotPairedException] or [WrongTvException] when that is what the TV's
+         * answer means.
          */
         suspend fun open(
-            socket: Socket,
+            newSocket: () -> Socket,
             address: InetSocketAddress,
             identity: Identity,
             tvKey: String,
             app: DeviceInfo,
-        ): Link = suspendCancellableCoroutine { waiter ->
-            waiter.invokeOnCancellation { runCatching { socket.close() } }
-            thread(name = "tv-open", isDaemon = true) {
-                try {
-                    waiter.resume(openBlocking(socket, address, identity, tvKey, app)) { _, link, _ -> link.close() }
-                } catch (e: Exception) {
-                    waiter.resumeWithException(e)
+        ): Link {
+            val socket = newSocket()
+            return suspendCancellableCoroutine { waiter ->
+                waiter.invokeOnCancellation { runCatching { socket.close() } }
+                thread(name = "tv-open", isDaemon = true) {
+                    try {
+                        val link = openBlocking(socket, newSocket, address, identity, tvKey, app)
+                        waiter.resume(link) { _, _, _ -> link.close() }
+                    } catch (e: Exception) {
+                        waiter.resumeWithException(e)
+                    }
                 }
             }
         }
 
         private fun openBlocking(
             socket: Socket,
+            newSocket: () -> Socket,
             address: InetSocketAddress,
             identity: Identity,
             tvKey: String,
@@ -298,7 +297,7 @@ private constructor(
                 Thread.sleep(SETTLE_MS)
                 tls.soTimeout = 0
                 val certificate = tls.session.peerCertificates[0] as X509Certificate
-                TlsLink(tls, features, model, screenOn, volume, certificate.inputLinks())
+                TlsLink(tls, features, model, screenOn, volume, certificate.inputLinks(), address.address, newSocket)
             } catch (e: Exception) {
                 socket.close()
                 throw when {

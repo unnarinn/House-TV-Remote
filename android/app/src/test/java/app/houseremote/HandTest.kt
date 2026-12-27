@@ -1,12 +1,8 @@
 package app.houseremote
 
-import app.houseremote.protocol.Change
-import app.houseremote.protocol.Link
-import app.houseremote.protocol.LinkListener
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.TvApp
 import app.houseremote.protocol.TvConnection
-import app.houseremote.protocol.Volume
 import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -21,45 +17,6 @@ import org.junit.Test
 private const val SHIELD_PICTURE = "com.tcl.tv"
 private const val INPUT_BAR = "com.tcl.suspension"
 private const val NETFLIX = "com.netflix.ninja"
-
-/** An open connection to a TV that is on. It only keeps the keys. */
-private class FakeLink(override val model: String) : Link {
-    val sent = mutableListOf<Pair<Int, Press>>()
-    var canOpen = true
-    lateinit var tv: LinkListener
-
-    override val screenOn = true
-    override val volume: Volume? = null
-    override val canListen = false
-
-    override fun listen(listener: LinkListener) {
-        tv = listener
-    }
-
-    override fun send(keyCode: Int, press: Press) {
-        sent += keyCode to press
-    }
-
-    override fun startVoice(session: Int) = Unit
-
-    override fun sendVoice(samples: ByteArray) = Unit
-
-    override fun stopVoice(session: Int?) = Unit
-
-    override fun setTyping(on: Boolean) = Unit
-
-    override fun write(field: Int, counter: Int, change: Change) = Unit
-
-    override fun enter(field: Int, counter: Int, action: Int) = Unit
-
-    override fun openApp(id: String) = Unit
-
-    override fun openAppPage(id: String) = Unit
-
-    override fun askWhetherOn() = Unit
-
-    override fun close() = Unit
-}
 
 /** The Shield's remote is in the hand, and has keys for the Google TV that shows its picture. */
 @OptIn(ExperimentalCoroutinesApi::class)

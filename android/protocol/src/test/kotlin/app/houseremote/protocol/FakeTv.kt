@@ -93,6 +93,9 @@ class FakeTv(private val pingMs: Long, private val identity: Identity = Identity
     @Volatile var refusesVoice = false
     @Volatile var refusesLinks = false
 
+    /** Whether it closes the connection after it has refused a link, as some versions do. */
+    @Volatile var hangsUp = false
+
     @Volatile var code: String? = null
     @Volatile var screenOn = true
     @Volatile var volume = VolumeState(control = 2, max = 15, level = 5)
@@ -227,7 +230,10 @@ class FakeTv(private val pingMs: Long, private val identity: Identity = Identity
                     message.text_edit != null -> edits += message.text_edit
                     message.open_link != null -> {
                         links += message.open_link
-                        if (refusesLinks) return send(FromTv(error = TvError(7, message)))
+                        if (refusesLinks) {
+                            send(FromTv(error = TvError(7, message)))
+                            if (hangsUp) return
+                        }
                     }
                     message.ping_response != null -> pongs += message.ping_response.sequence
                     message.key != null && active and 2 != 0 -> {

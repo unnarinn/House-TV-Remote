@@ -35,7 +35,7 @@ private const val IN_A_ROW = 3
 /** How many of the best known apps are there before one is looked for. */
 private const val FEW_APPS = 12
 
-/** What is looked for in a list with apps. A Google TV does not say which ones it has, so its list is long. */
+/** What is looked for in a list with apps. Those that a TV has listed itself are all there from the start. */
 class AppSearch {
     val text = TextFieldState()
     val sought
@@ -47,7 +47,7 @@ class AppSearch {
     fun found(panel: Panel.Apps): List<TvApp> =
         when {
             sought.isNotEmpty() -> panel.apps.filter { it.name.contains(sought, ignoreCase = true) }
-            panel.isShield || wantsAll -> panel.apps
+            wantsAll || !panel.onlyKnown -> panel.apps
             else -> panel.apps.take(FEW_APPS)
         }
 }
@@ -55,17 +55,17 @@ class AppSearch {
 /** The apps of a TV. Touching one opens it there, or puts it in the spot that is being filled. */
 @Composable
 fun ColumnScope.AppTiles(panel: Panel.Apps, remotes: Remotes) {
-    val search = remember { AppSearch() }
-    val canSearch = !panel.isShield && panel.apps.isNotEmpty()
-    if (canSearch) {
+    // The field goes away when the TV gives its list, and with it what was typed there.
+    val search = remember(panel.onlyKnown) { AppSearch() }
+    if (panel.onlyKnown) {
         Search(search.text)
         Spacer(Modifier.height(Sizes.aboveKeys))
     }
     if (panel.failed) NotAnswering()
     val apps = remember(panel, search.sought, search.wantsAll) { search.found(panel) }
-    TileGrid(remember(search.sought) { LazyGridState() }, Modifier.weight(1f, fill = canSearch)) {
+    TileGrid(remember(search, search.sought) { LazyGridState() }, Modifier.weight(1f, fill = panel.onlyKnown)) {
         appTiles(apps, panel, remotes)
-        if (canSearch) moreApps(search, panel, remotes)
+        if (panel.onlyKnown) moreApps(search, panel, remotes)
     }
 }
 
@@ -100,15 +100,26 @@ fun LazyGridScope.appTiles(apps: List<TvApp>, panel: Panel.Apps, remotes: Remote
     }
 }
 
-/** Leads from the few apps of a Google TV that are there to all of them, and to those that only Google Play knows. */
+/** Leads from the few known apps that are there to all of them, and to those that need House TV Apps on the TV. */
 fun LazyGridScope.moreApps(search: AppSearch, panel: Panel.Apps, remotes: Remotes) =
     wholeRow("more") {
         Row(horizontalArrangement = Arrangement.spacedBy(Sizes.sheetGap)) {
-            if (search.sought.isEmpty() && !search.wantsAll)
+            if (search.sought.isEmpty() && search.found(panel).size < panel.apps.size)
                 LeadsOn(stringResource(R.string.all_apps)) { search.wantsAll = true }
-            LeadsOn(stringResource(R.string.search_google_play)) { remotes.searchPlay(panel, search.sought) }
+            LeadsOn(stringResource(R.string.my_app_is_not_listed)) { remotes.askToAddHouseTvApps(panel) }
         }
     }
+
+/** Asks whether to add House TV Apps to the TV of [panel]. */
+@Composable
+fun addQuestion(panel: Panel.AddHouseTvApps, remotes: Remotes) =
+    Question(
+        panel.tv,
+        stringResource(R.string.add_house_tv_apps, panel.tv.name),
+        stringResource(R.string.what_house_tv_apps_does),
+        no = Answer(R.string.cancel) { remotes.closePanel() },
+        yes = Answer(R.string.open_play_store, Sizes.LONG_ANSWER) { remotes.addHouseTvApps() },
+    )
 
 @Composable
 private fun RowScope.LeadsOn(name: String, onPick: () -> Unit) {

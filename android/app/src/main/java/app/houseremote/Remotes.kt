@@ -23,6 +23,7 @@ import app.houseremote.protocol.TvApp
 import app.houseremote.protocol.TvConnection
 import app.houseremote.protocol.WrongTvException
 import app.houseremote.protocol.keyHash
+import app.houseremote.tvapps.ListedApp
 import java.io.IOException
 import java.net.InetSocketAddress
 import kotlinx.coroutines.CancellationException
@@ -52,6 +53,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** A paired TV and its connection. */
@@ -123,14 +125,15 @@ sealed interface Panel {
     ) : Panel
 
     /**
-     * The [apps] of [tv], which are asked for with [pass] on a Shield. A Google TV does not say what it has, so for
-     * that they are the best known ones. [failed] when it did not answer. [place] is where one of them is to go, or
-     * null when it is to be opened. For the favorites bar, all keys are there too.
+     * The [apps] of [tv], which are asked for with [pass] on a Shield. Until a Google TV has said which ones it has,
+     * they are [onlyKnown]: those that open by a link of their own. [failed] when it did not answer. [place] is where
+     * one of them is to go, or null when it is to be opened. For the favorites bar, all keys are there too.
      */
     data class Apps(
         val tv: Tv,
         val apps: List<TvApp>,
-        val pass: ShieldPass?,
+        val pass: ShieldPass? = null,
+        val onlyKnown: Boolean = false,
         val failed: Boolean = false,
         val place: Place? = null,
     ) : Panel {
@@ -138,8 +141,11 @@ sealed interface Panel {
             get() = pass != null
     }
 
-    /** Google Play's own search for what is [sought], from the list of apps in [from]. */
-    data class PlaySearch(val from: Apps, val sought: String) : Panel
+    /**
+     * Asks whether to add House TV Apps to [tv]: over the list in [from], or over the remote when an app was [touched]
+     * there that does not open without it. That can be the remote of another TV.
+     */
+    data class AddHouseTvApps(val tv: Tv, val from: Apps? = null, val touched: Tv = tv) : Panel
 
     /** A key would have flipped to [tv], which cannot be reached. */
     data class Away(val tv: Tv) : Panel
@@ -167,10 +173,14 @@ val Panel?.place: Place?
             is Panel.Keys -> place
             is Panel.InSpot -> place
             is Panel.Apps -> place
-            is Panel.PlaySearch -> from.place
+            is Panel.AddHouseTvApps -> from?.place
             is Panel.Code -> place
             else -> null
         }
+
+/** What lies under the question whether to add House TV Apps, while that is asked. */
+val Panel?.underQuestion: Panel?
+    get() = if (this is Panel.AddHouseTvApps) from else this
 
 /** Whether a place on the favorites bar is being filled that was touched over the settings. */
 val Panel?.isFromSettings
@@ -217,6 +227,7 @@ class Remotes(private val context: Context) {
     private val hops = HopLog(context)
     private val wifi: Wifi
     private val hand: Hand
+    private val googleTvApps: GoogleTvApps
 
     private val visible = MutableStateFlow(false)
     private val tvList = MutableStateFlow<List<Tv>>(emptyList())
@@ -250,6 +261,17 @@ class Remotes(private val context: Context) {
         tvList.value = before.tvs.map(::connect)
         val last = tvList.value.find { it.saved.key == before.current } ?: tvList.value.firstOrNull()
         hand = Hand(last) { scope.launch(Dispatchers.IO) { save() } }
+        googleTvApps =
+            GoogleTvApps(
+                scope + Dispatchers.IO,
+                now = SystemClock::elapsedRealtime,
+                hand,
+                openPanel,
+                isVisible = visible::value,
+                known = play::tvApps,
+                load = { saved.apps(it.saved)?.apps },
+                save = ::saveList,
+            )
         wifi =
             Wifi(context) { network ->
                 hasNetwork.value = network != null
@@ -295,6 +317,22 @@ class Remotes(private val context: Context) {
         }
     }
 
+    /** Keeps the [apps] that a Google TV has listed, or forgets the last ones. */
+    private fun saveList(tv: Tv, apps: List<ListedApp>?) {
+        if (apps == null) return forgetApps(tv)
+        play.keepIcons(apps)
+        try {
+            synchronized(this) {
+                // One that was removed meanwhile leaves nothing here.
+                if (tv in tvList.value) saved.save(tv.saved, SavedApps(pass = null, apps.named()))
+            }
+        } catch (e: IOException) {
+            hops.add("Not saved: ${e.javaClass.simpleName}")
+        }
+    }
+
+    @Synchronized private fun forgetApps(tv: Tv) = saved.forgetApps(tv.saved)
+
     private fun connect(tv: SavedTv): Tv {
         lateinit var made: Tv
         val connection =
@@ -302,12 +340,16 @@ class Remotes(private val context: Context) {
                 scope,
                 now = SystemClock::elapsedRealtime,
                 log = { hops.add("TV ${tvList.value.indexOf(made) + 1}: $it") },
-                onApp = { hand.shows(made, it) },
+                onApp = {
+                    hand.shows(made, it)
+                    googleTvApps.shows(made, it)
+                },
+                onRefused = { googleTvApps.refused(made, it) },
             ) {
                 val host = made.host
                 try {
                     TlsLink.open(
-                        wifi.socket(),
+                        wifi::socket,
                         InetSocketAddress(host, REMOTE_PORT),
                         saved.identity,
                         tv.key,
@@ -383,14 +425,15 @@ class Remotes(private val context: Context) {
     }
 
     /**
-     * Goes one step back: from Google Play to the list of apps, from what lies over the cards to the cards, and from
+     * Goes one step back: from a question to where it was asked, from what lies over the cards to the cards, and from
      * anything else to the remote.
      */
     fun closePanel() {
         pairing?.cancel()
+        (openPanel.value as? Panel.AddHouseTvApps)?.let { if (it.touched !== it.tv) choose(it.touched) }
         openPanel.update { panel ->
             when {
-                panel is Panel.PlaySearch -> panel.from
+                panel is Panel.AddHouseTvApps -> panel.from
                 panel is Panel.AppSettings && panel.licences -> Panel.AppSettings()
                 panel is Panel.RemoteSettings && panel.asksToMove -> Panel.RemoteSettings(panel.tv)
                 panel.isFromSettings -> panel.place?.let { Panel.RemoteSettings(it.tv) }
@@ -484,7 +527,7 @@ class Remotes(private val context: Context) {
     /** A [touch] of [spot] on [tv]'s remote. */
     fun touch(tv: Tv, spot: Spot, touch: Press) {
         when (val rest = hand.touch(spot, tvList.value, touch)) {
-            is Rest.Open -> open(rest.id, rest.tv)
+            is Rest.Open -> open(rest.id, rest.tv, touched = tv)
             is Rest.Reach ->
                 scope.launch(Dispatchers.Main) {
                     val isBack = rest.tv.comesBack()
@@ -499,13 +542,14 @@ class Remotes(private val context: Context) {
         }
     }
 
-    private fun open(id: String, tv: Tv) {
+    private fun open(id: String, tv: Tv, touched: Tv) {
         pairing?.cancel()
         pairing =
             scope.launch(Dispatchers.IO) {
                 val known = saved.apps(tv.saved)
-                val isShield = known != null || (tv.isShield() ?: return@launch)
-                start(id, Panel.Apps(tv, known?.apps.orEmpty(), known?.pass), isShield)
+                val isShield = if (known != null) known.pass != null else tv.isShield() ?: return@launch
+                if (isShield) start(id, Panel.Apps(tv, known?.apps.orEmpty(), known?.pass))
+                else googleTvApps.open(id, tv, hasList = known != null, touched)
             }
     }
 
@@ -533,7 +577,7 @@ class Remotes(private val context: Context) {
         tv.connection.close()
         scope.launch(Dispatchers.IO) {
             save()
-            saved.forgetApps(tv.saved)
+            forgetApps(tv)
         }
     }
 
@@ -579,27 +623,26 @@ class Remotes(private val context: Context) {
     }
 
     /**
-     * The apps of [tv], to open one or to put it at [place]. A Shield says itself which ones it has. For a place the
-     * sheet is open already, so it goes on at once, and says so when the TV stays away. While they are not
-     * [isAskedFor], as when they only stand above the keys, it does not say that, and no code is asked for.
+     * The apps of [tv], to open one or to put it at [place]. For a place the sheet is open already, so it goes on at
+     * once, and says so when the TV stays away. While they are not [isAskedFor], as when they only stand above the
+     * keys, it does not say that, and no code is asked for.
      */
     private fun openApps(tv: Tv, place: Place?, isAskedFor: Boolean = true) {
-        val empty = Panel.Apps(tv, emptyList(), pass = null, place = place)
+        val empty = Panel.Apps(tv, emptyList(), place = place)
         if (place != null) openPanel.value = empty
         val under = openPanel.value
         pairing?.cancel()
         pairing =
             scope.launch(Dispatchers.IO) {
                 val known = saved.apps(tv.saved)
-                val isShield = if (known != null) true else tv.isShield()
+                val isShield = if (known != null) known.pass != null else tv.isShield()
                 val isOther = place == null && current.value !== tv
                 if (isOther || openPanel.value != under) return@launch // something else was touched
-                if (isShield != true) {
-                    if (isShield != null)
-                        openPanel.value = empty.copy(apps = (tv.saved.found + play.tvApps).distinctBy { it.id })
-                    else if (place != null && isAskedFor) openPanel.value = empty.copy(failed = true)
+                if (isShield == null) {
+                    if (place != null && isAskedFor) openPanel.value = empty.copy(failed = true)
                     return@launch
                 }
+                if (!isShield) return@launch googleTvApps.show(empty, known?.apps)
                 if (known == null && !isAskedFor) return@launch
                 val before = empty.copy(apps = known?.apps.orEmpty(), pass = known?.pass)
                 openPanel.value = if (known != null) before else Panel.Code(tv.toPair(), forApps = true, place = place)
@@ -611,25 +654,14 @@ class Remotes(private val context: Context) {
             }
     }
 
-    fun searchPlay(panel: Panel.Apps, sought: String) {
-        openPanel.value = Panel.PlaySearch(panel, sought)
+    /** Asks whether to add House TV Apps to the TV of [panel], which lists only the known apps. */
+    fun askToAddHouseTvApps(panel: Panel.Apps) {
+        openPanel.value = Panel.AddHouseTvApps(panel.tv, panel)
     }
 
-    /**
-     * The app with the package name [id] was touched in Google Play, and from now on it leads the TV's list of apps.
-     * Google Play stays open when it does not answer.
-     */
-    fun pickFromPlay(id: String) {
-        val panel = openPanel.value as? Panel.PlaySearch ?: return
-        pairing?.cancel()
-        pairing =
-            scope.launch(Dispatchers.Main) {
-                val app = play.app(id) ?: return@launch
-                if (openPanel.value !== panel) return@launch
-                change(panel.from.tv) { tv -> tv.copy(found = (listOf(app) + tv.found).distinctBy { it.id }) }
-                openPanel.value = panel.from
-                pick(app)
-            }
+    /** That is wanted. */
+    fun addHouseTvApps() {
+        (openPanel.value as? Panel.AddHouseTvApps)?.let(googleTvApps::add)
     }
 
     /** One of the apps that are shown was touched. */
@@ -641,17 +673,19 @@ class Remotes(private val context: Context) {
         }
         hand.opensMore()
         closePanel()
-        pairing = scope.launch(Dispatchers.IO) { start(app.id, panel, panel.isShield) }
+        pairing =
+            scope.launch(Dispatchers.IO) {
+                if (panel.isShield) start(app.id, panel)
+                else googleTvApps.open(app.id, panel.tv, hasList = !panel.onlyKnown)
+            }
     }
 
-    /** Opens the app with the package name [id] on the TV of [panel]. */
-    private suspend fun start(id: String, panel: Panel.Apps, isShield: Boolean) {
-        if (!isShield) return panel.tv.connection.openApp(id)
+    /** Opens the app with the package name [id] on the Shield of [panel]. */
+    private suspend fun start(id: String, panel: Panel.Apps) =
         onShield(panel) {
             start(id)
             onCode { null }
         }
-    }
 
     /**
      * Opens [panel] where [before] or another one that came from it is or was. Ends the coroutine that wanted to when
@@ -743,7 +777,7 @@ class Remotes(private val context: Context) {
         tvList.update { list -> if (reset == null) list + new else list.with(new, inPlaceOf = reset) }
         if (reset != null) {
             reset.connection.close()
-            saved.forgetApps(reset.saved)
+            forgetApps(reset)
         }
         if (hasNetwork.value) new.connection.networkFound()
         if (visible.value) new.connection.show()
