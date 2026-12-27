@@ -27,13 +27,14 @@ import kotlin.math.sin
 /**
  * The colours of the remote itself. [dial] is a gradient from top to bottom. [homeLight] is the middle of the light
  * behind the icon of Home. [pressedRound] is also for the spots and the favorites bar, [pressedArrow] lies on top of
- * the colour of an arrow or the selector, and [pressedIcon] is for Select too. [logo] is how much there is of the icons
- * of apps, which have colours of their own.
+ * the D-pad or the first TV, and [pressedIcon] is for Select too. [line] is the one under the top row. [logo] is how
+ * much there is of the icons of apps, which have colours of their own.
  */
 class Greys(
     val dial: Pair<Color, Color>,
     val button: Color,
     val icon: Color,
+    val line: Color,
     val power: Color,
     val homeLight: Color,
     val pressed: Color,
@@ -49,6 +50,7 @@ fun between(from: Greys, to: Greys, part: Float) =
         lerp(from.dial.first, to.dial.first, part) to lerp(from.dial.second, to.dial.second, part),
         lerp(from.button, to.button, part),
         lerp(from.icon, to.icon, part),
+        lerp(from.line, to.line, part),
         lerp(from.power, to.power, part),
         lerp(from.homeLight, to.homeLight, part),
         lerp(from.pressed, to.pressed, part),
@@ -69,15 +71,19 @@ class Shade(private val lightness: Float, private val chroma: Float) {
 }
 
 /**
- * One TV's colour. [fill] and [onFill] are the selector's while connected, [line] and [muted] while not. [held] spreads
- * from the finger while the selector is held, and [edge] goes round the TV's card. [glow] and [rim] are the light
- * behind Select and the line round Voice while the TV listens.
+ * One TV's colour. [fill] is a button in it, and [onFill] what is on that. The TV's name is [onFill] too, and [muted]
+ * while it is not connected. Under the name the line is [underName], [underNameOff] while not connected, and [plain] or
+ * [muted] while the name is held. [line] goes round Voice on a TV that is off, and round the first TV. [held] spreads
+ * from the finger over other things that are held, and [edge] goes round the TV's card. [glow] is the light behind
+ * Select and the name, and [rim] the line round Voice while the TV listens.
  */
 class TvColor(
     val plain: Color,
     val fill: Color,
     val onFill: Color,
     val line: Color,
+    val underName: Color,
+    val underNameOff: Color,
     val muted: Color,
     val held: Color,
     val edge: Color,
@@ -118,6 +124,8 @@ class Look(
     fill: Shade,
     onFill: Shade,
     line: Shade,
+    underName: Shade,
+    underNameOff: Shade,
     muted: Shade,
     held: Shade,
     edge: Shade,
@@ -130,6 +138,8 @@ class Look(
             fill.of(hue),
             onFill.of(hue),
             line.of(hue),
+            underName.of(hue),
+            underNameOff.of(hue),
             muted.of(hue),
             held.of(hue),
             edge.of(hue),
@@ -148,6 +158,7 @@ private val Dark =
                 dial = Color(0xff1e1e20) to Color(0xff161618),
                 button = Color(0xff1a1b1d),
                 icon = Color(0xffcdd0d6),
+                line = Color(0x1affffff),
                 power = Color(0xfff45a56),
                 homeLight = Color(0x14cdd0d6),
                 pressed = Color(0xff46484e),
@@ -161,6 +172,7 @@ private val Dark =
                 dial = Color(0xff111113) to Color(0xff0f0f10),
                 button = Color(0xff101012),
                 icon = Color(0xff2a2c2f),
+                line = Color(0x0dffffff),
                 power = Color(0xff83312e),
                 homeLight = Color(0x00cdd0d6),
                 pressed = Color(0xff1e1f22),
@@ -191,6 +203,8 @@ private val Dark =
         fill = Shade(.31f, .065f),
         onFill = Shade(.88f, .07f),
         line = Shade(.31f, .058f),
+        underName = Shade(.62f, .115f),
+        underNameOff = Shade(.4f, .07f),
         muted = Shade(.57f, .08f),
         held = Shade(.5f, .11f),
         edge = Shade(.52f, .1f),
@@ -205,6 +219,7 @@ private val Light =
                 dial = Color(0xfff0f1f3) to Color(0xfff0f1f3),
                 button = Color(0xfff0f1f3),
                 icon = Color(0xff74777f),
+                line = Color(0x1f141820),
                 power = Color(0xffd4302e),
                 homeLight = Color(0xd1ffffff),
                 pressed = Color(0xffd3d6db),
@@ -218,6 +233,7 @@ private val Light =
                 dial = Color(0xfff9f9fa) to Color(0xfff9f9fa),
                 button = Color(0xfff9f9fa),
                 icon = Color(0xffdcdee1),
+                line = Color(0x0f141820),
                 power = Color(0xffef958b),
                 homeLight = Color(0x00ffffff),
                 pressed = Color(0xffeceef0),
@@ -248,6 +264,8 @@ private val Light =
         fill = Shade(.91f, .05f),
         onFill = Shade(.36f, .1f),
         line = Shade(.89f, .045f),
+        underName = Shade(.62f, .14f),
+        underNameOff = Shade(.8f, .07f),
         muted = Shade(.65f, .095f),
         held = Shade(.8f, .09f),
         edge = Shade(.72f, .1f),
@@ -271,7 +289,7 @@ private fun sans(weight: Int) =
 
 /** The text styles. */
 object Type {
-    val tvName = style(18, 600)
+    val tvName = style(20, 600)
     val leastTvName = 14.sp
     val rowName = style(17, 600)
     val state = style(13, 500)
@@ -294,6 +312,7 @@ object Type {
     val tileSign = style(16, 600).copy(textAlign = TextAlign.Center)
     val ownKey = style(17, 600)
     val controls = style(15, 500)
+    val controlsTv = style(18, 600)
     val choice = style(15, 600).copy(textAlign = TextAlign.Center)
     val question = style(22, 600).copy(lineHeight = 28.sp)
     val explanation = style(16, 500).copy(lineHeight = 21.sp)
@@ -339,9 +358,15 @@ object Sizes {
     val runMore = 1.dp
     val runLight = 9.dp
 
-    /** Room on each side of the TV's name, as wide as the arrow needs. */
-    val besideName = 47.dp
-    val besideArrow = 16.dp
+    /** The line under the top row: how far down it is, how thick it gets while the name is held, and its light. */
+    val toLine = 6.dp
+    val litLine = 2.5.dp
+    val lineLight = 10.dp
+    val nameLight = 74.dp
+
+    /** Between the TV's name and its arrow, and how much of the arrow's right side is empty. */
+    val toArrow = 3.dp
+    val arrowAir = 6.dp
     val lineGap = 2.dp
 
     const val BACK_WEIGHT = 98f
@@ -521,6 +546,7 @@ object Sizes {
     val crossIcon = 22.dp
     val besideCross = 60.dp
     val besideBlockTv = 52.dp
+    val besideBlockArrow = 16.dp
     val controlsGap = 6.dp
     val customIcon = 20.dp
     val beforeCustom = 12.dp
@@ -557,10 +583,13 @@ object CardParts {
     val side = 8.dp
     val name = 78.dp
     val besideName = 20.dp
-    const val NAME_SIZE = 28 / 18f
+    const val NAME_SIZE = 28 / 20f
 
     /** How much of the higher selector goes upwards. */
     const val NAME_UP = .32f
+
+    /** The line under the name, as far down as the place of the name goes. */
+    val toLine = 13.5.dp
 
     const val STRENGTH = .6f
     const val STRENGTH_UNDER_SHEET = .15f
@@ -629,7 +658,7 @@ val Bounce = CubicBezierEasing(.3f, 1.5f, .5f, 1f)
 /** The remote on its way to being a card and back. */
 val Zoom = CubicBezierEasing(.3f, 0f, .1f, 1f)
 
-/** The remote that sinks back while its name is held, and the colour that spreads meanwhile. */
+/** The remote that sinks back while its name is held, and what lights up or spreads meanwhile. */
 val Sink = CubicBezierEasing(.4f, 0f, .6f, 1f)
 val Spread = CubicBezierEasing(.35f, .1f, .7f, 1f)
 
