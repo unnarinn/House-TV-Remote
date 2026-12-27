@@ -575,6 +575,38 @@ object CardParts {
     const val SLIDERS_TOP = .84f
 }
 
+/** Before the first TV, the selector is a TV in the middle of an empty screen. */
+object FirstTvParts {
+    val width = 260.dp
+    val height = 156.dp
+    val corner = 24.dp
+
+    /** Where its middle is, as a part of the height. */
+    const val MIDDLE = .465f
+    val plus = 34.dp
+    val underPlus = 4.dp
+    val lightDot = 130.dp
+    val toFoot = 12.dp
+    val footWidth = 84.dp
+    val foot = 3.dp
+
+    /**
+     * The light on its screen, from the middle to the edge. Where it is, and how far it reaches, are parts of the TV.
+     */
+    const val LIT = .2f
+    const val LIT_EDGE = .04f
+    const val LIT_MIDDLE = .42f
+    const val LIT_WIDTH = .75f
+    const val LIT_HEIGHT = .85f
+
+    /** The light under it, how far down its middle is, and how much is left of it when it is weakest. */
+    const val FLOOR = .2f
+    const val LEAST_FLOOR = .45f
+    val floorWidth = 300.dp
+    val floorHeight = 76.dp
+    val toFloor = 22.dp
+}
+
 /** The D-pad, in parts of its own width of [WIDTH]. */
 object DialParts {
     const val WIDTH = 346f

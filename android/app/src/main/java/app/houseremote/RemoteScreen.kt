@@ -139,7 +139,7 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
             if (open != null) connection?.showKeyboard(true)
             else if (connection?.status?.value == Status.Connected) inVain++
         }
-        val actions = actions(remotes, onKeyboard, onSelectorPressed = { held = it })
+        val actions = actions(remotes, onKeyboard, onSelectorPressed = { held = it && current != null })
 
         Box(Modifier.fillMaxSize().background(look.behindCards)) {
             Box(
