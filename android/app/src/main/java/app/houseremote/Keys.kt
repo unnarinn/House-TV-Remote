@@ -202,8 +202,9 @@ private class KeyShape(private val rest: Dp, private val pressed: Dp, private va
 /**
  * A button. Pressed, its corners tighten and what is in it shrinks a little. A [round] one stays round and shrinks as a
  * whole. [line] is the colour of a thin line inside its edge, and [light] that of a soft light in the middle, which
- * goes out while it is pressed. [held] is the colour that spreads from the finger while a key with [Hold.Open] is held.
- * [over] draws on top of the button, also outside its edge, and is told the shape it has at that moment.
+ * goes out while it is pressed. [held] is the colour that spreads from the finger while a key with [Hold.Open] is held;
+ * without it nothing spreads. [over] draws on top of the button, also outside its edge, and is told the shape it has at
+ * that moment.
  */
 @Composable
 fun Key(
@@ -227,8 +228,8 @@ fun Key(
     var pressed by remember { mutableStateOf(false) }
     val press = animateFloatAsState(if (pressed) 1f else 0f, tween(160, easing = Bounce), label = "press")
     val tone = animateFloatAsState(if (pressed) 1f else 0f, if (pressed) snap() else tween(250), label = "tone")
-    val isHeld = pressed && hold == Hold.Open
-    val spread = heldPart(isHeld)
+    val spreads = pressed && hold == Hold.Open && held.alpha > 0f
+    val spread = heldPart(spreads)
     var finger by remember { mutableFloatStateOf(0f) }
     val shapeNow = { KeyShape(corner, if (round) corner else pressedCorner, press.value) }
     Box(
@@ -257,7 +258,7 @@ fun Key(
                     val radius = max(finger, size.width - finger) / SOLID * spread.value
                     val fading =
                         Brush.radialGradient(SOLID to held, 1f to held.copy(alpha = 0f), center = from, radius = radius)
-                    drawCircle(fading, radius, from, alpha = if (isHeld) 1f else spread.value)
+                    drawCircle(fading, radius, from, alpha = if (spreads) 1f else spread.value)
                 }
                 // Half of the line is outside and cut off.
                 drawOutline(

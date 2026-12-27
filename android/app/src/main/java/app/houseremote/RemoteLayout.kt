@@ -9,9 +9,6 @@ import androidx.compose.ui.unit.min
 /** How far the keys shrink on a low screen before the D-pad does. */
 private const val LEAST_KEYS = .6f
 
-/** How much further down the name comes on a card than on the remote. */
-private val CARD_NAME = (CardParts.name - Sizes.top) * (1 - CardParts.NAME_UP)
-
 /**
  * Where everything under the top row of a remote stands, in a room of [width] and [height], with the favorites bar at
  * its [place] or without one. What is not said to be a size is how far from the top of that room it begins.
@@ -36,7 +33,7 @@ class RemoteLayout(width: Dp, height: Dp, place: BarPlace?) {
             null,
             BarPlace.Bottom -> height - barSize
             BarPlace.AboveHome -> height - Sizes.keys * scale
-            BarPlace.AboveDial -> max(Sizes.fromRow * scale, CARD_NAME + Sizes.leastFromRow)
+            BarPlace.AboveDial -> max(Sizes.fromRow * scale, CardParts.nameDown + Sizes.leastFromRow)
         }
 
     /** What the D-pad and the spots stand between. The keys beside Home are lower than Home. */
@@ -61,7 +58,7 @@ class RemoteLayout(width: Dp, height: Dp, place: BarPlace?) {
 
     private val above = dial + dialSize / 2 - top
     private val below = bottom - dial - dialSize / 2
-    private val leastAbove = if (isOverDial) Sizes.leastFromRow else CARD_NAME + Sizes.leastFromRow
+    private val leastAbove = if (isOverDial) Sizes.leastFromRow else CardParts.nameDown + Sizes.leastFromRow
 
     /** The size of a spot. Two of them stand over each other, so with very little room they get smaller too. */
     val spotSize =
