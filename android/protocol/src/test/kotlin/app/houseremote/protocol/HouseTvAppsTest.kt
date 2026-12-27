@@ -40,7 +40,7 @@ class HouseTvAppsTest {
             .decodeHex()
             .toByteArray()
 
-    /** The README of House TV Apps prints them, and its own test has them too. */
+    /** DEVELOPERS.md of House TV Apps prints them, and its own test has them too. */
     @Test
     fun `the link and the answer stay as they were published`() {
         assertEquals("housetvapps://list?port=61001&key=yMnKy8zNzs_Q0dLT1NXW19jZ2tvc3d7f4OHi4-Tl5uc", asked.link)
