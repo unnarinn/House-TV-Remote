@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.zIndex
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.Status
 import kotlin.math.roundToInt
@@ -98,7 +99,7 @@ private val bars
  * 1: a card has only the name above the D-pad, big enough to be read when the card is made smaller. While the TV
  * [hasField], the D-pad makes room for the phone's keyboard. [loudness] is that of the voice while the TV listens.
  * [onHead] is told how high the top row is, and [underHead] is what appears right under it. On a card nothing but the
- * [spots] can be touched.
+ * [spots] can be touched. Without a [tv] and while nothing lies over it, there is only the [FirstTv].
  */
 @Composable
 fun TvRemote(
@@ -117,25 +118,39 @@ fun TvRemote(
     val status = tv?.let { key(it) { it.connection.status.collectAsState().value } }
     val listening = tv?.let { key(it) { it.connection.listening.collectAsState().value } } ?: false
     val menuOpen = open is Panel.Menu
+    val isFirst = tv == null && open == null
+    val first = animateFloatAsState(if (isFirst) 1f else 0f, tween(300, easing = Settle), label = "first")
     val lit by animateFloatAsState(if (status == Status.Connected) 1f else 0f, tween(300), label = "lit")
     val greys = between(look.notConnected, look.connected, lit)
     val tvColor = look.of(tv?.saved)
     val breath = breath(tv, status)
     // A question has a black of its own over everything.
     val isFaded = open.underQuestion != null
-    val remoteLeft by animateFloatAsState(if (isFaded) look.faded else 1f, tween(250), label = "remote")
+    val remoteLeft by
+        animateFloatAsState(
+            when {
+                isFirst -> 0f
+                isFaded -> look.faded
+                else -> 1f
+            },
+            tween(250),
+            label = "remote",
+        )
     val selectorLeft by
         animateFloatAsState(if (isFaded && !menuOpen) look.faded else 1f, tween(250), label = "selector")
 
     // What lies under something else cannot be touched, so a screen reader leaves it out.
     fun Modifier.outOfReach(isCovered: Boolean) = if (isCovered || spots.isCard) clearAndSetSemantics {} else this
 
-    CompositionLocalProvider(LocalTouch provides !spots.isCard) {
+    CompositionLocalProvider(LocalTouch provides !(spots.isCard || isFirst)) {
         Box(Modifier.fillMaxSize().background(look.screen), Alignment.TopCenter) {
             Column(Modifier.insideTheBars().padding(horizontal = Sizes.side, vertical = Sizes.edge)) {
-                Box(Modifier.fillMaxWidth().onSizeChanged { onHead(it.height) }) {
+                // Over the D-pad, because the first TV comes from there.
+                Box(Modifier.zIndex(1f).fillMaxWidth().onSizeChanged { onHead(it.height) }) {
                     val beside =
-                        Modifier.outOfReach(open != null).graphicsLayer { alpha = remoteLeft * leftOnCard(card()) }
+                        Modifier.outOfReach(open != null || isFirst).graphicsLayer {
+                            alpha = remoteLeft * leftOnCard(card())
+                        }
                     RoundKey(
                         R.drawable.mute,
                         stringResource(R.string.mute),
@@ -144,22 +159,33 @@ fun TvRemote(
                     ) {
                         actions.onKey(Code.MUTE, it)
                     }
-                    Selector(
-                        name = tv?.name ?: stringResource(R.string.add_tv),
-                        word = status?.word(),
-                        open = menuOpen,
-                        color = tvColor,
-                        filled = status == Status.Connected || tv == null,
-                        hold = if (tv != null) Hold.Open else Hold.No,
-                        card = card,
-                        Modifier.outOfReach(open != null && !menuOpen).selectorPlace(card).graphicsLayer {
-                            alpha = selectorLeft
-                        },
-                        actions,
-                    )
+                    // The first TV is the only thing that can be touched.
+                    CompositionLocalProvider(LocalTouch provides !spots.isCard) {
+                        Selector(
+                            name = tv?.name ?: stringResource(R.string.add_tv),
+                            word = status?.word(),
+                            open = menuOpen,
+                            color = tvColor,
+                            filled = status == Status.Connected || tv == null,
+                            hold = if (tv != null) Hold.Open else Hold.No,
+                            card = card,
+                            isFirst = isFirst,
+                            first = { first.value },
+                            Modifier.outOfReach(open != null && !menuOpen)
+                                .selectorPlace(card) { first.value }
+                                .graphicsLayer { alpha = selectorLeft },
+                            actions,
+                        )
+                    }
                     PowerKey(greys, beside.align(Alignment.CenterEnd), actions.onPower)
                 }
-                Box(Modifier.weight(1f).graphicsLayer { alpha = remoteLeft }) {
+                Box(
+                    Modifier.weight(1f).graphicsLayer {
+                        alpha = remoteLeft
+                        scaleX = lerp(1f, CardParts.HELD, first.value)
+                        scaleY = scaleX
+                    },
+                ) {
                     val circle = tvColor.plain.takeIf { status == Status.Reconnecting }
                     Remote(
                         tv,
@@ -171,7 +197,7 @@ fun TvRemote(
                         actions,
                         spots,
                         card,
-                        Modifier.outOfReach(open != null),
+                        Modifier.outOfReach(open != null || isFirst),
                     )
                     underHead(status)
                 }
@@ -182,16 +208,21 @@ fun TvRemote(
 
 private fun leftOnCard(card: Float) = (1 - card * GONE_BY).coerceAtLeast(0f)
 
-/** Between Mute and Power. On a card it takes their room, and grows upwards and downwards without moving the D-pad. */
-private fun Modifier.selectorPlace(card: () -> Float) = layout { measurable, constraints ->
+/**
+ * Between Mute and Power. On a card it takes their room, and grows upwards and downwards without moving the D-pad.
+ * Before the [first] TV it is as big as that one, in the middle of the screen.
+ */
+private fun Modifier.selectorPlace(card: () -> Float, first: () -> Float) = layout { measurable, constraints ->
     val side = lerp(Sizes.top + Sizes.topGap, CardParts.side, card()).roundToPx()
-    val more = lerp(0.dp, CardParts.name - Sizes.top, card()).roundToPx()
-    val selector =
-        measurable.measure(
-            Constraints.fixedWidth(constraints.maxWidth - 2 * side).copy(minHeight = Sizes.top.roundToPx() + more),
-        )
+    val firstWidth = FirstTvParts.width.roundToPx().coerceAtMost(constraints.maxWidth)
+    val width = lerp(constraints.maxWidth - 2 * side, firstWidth, first())
+    val onCard = lerp(0.dp, CardParts.name - Sizes.top, card()).roundToPx()
+    val more = onCard + lerp(0.dp, FirstTvParts.height - Sizes.top, first()).roundToPx()
+    val selector = measurable.measure(Constraints.fixedWidth(width).copy(minHeight = Sizes.top.roundToPx() + more))
     layout(constraints.maxWidth, selector.height - more) {
-        selector.place(side, -(more * CardParts.NAME_UP).roundToInt())
+        val top = -(onCard * CardParts.NAME_UP).roundToInt()
+        val middle = (constraints.maxHeight * FirstTvParts.MIDDLE).roundToInt() - selector.height / 2
+        selector.place((constraints.maxWidth - width) / 2, lerp(top, middle, first()))
     }
 }
 
@@ -277,7 +308,10 @@ private fun PowerKey(greys: Greys, modifier: Modifier, onPress: () -> Unit) {
     }
 }
 
-/** The TV that gets the keys. Opens the menu of all TVs, and held, all remotes side by side. */
+/**
+ * The TV that gets the keys. Opens the menu of all TVs, and held, all remotes side by side. Before the [first] TV it is
+ * drawn as one, and the same touch leads to adding it.
+ */
 @Composable
 private fun Selector(
     name: String,
@@ -287,41 +321,70 @@ private fun Selector(
     filled: Boolean,
     hold: Hold,
     card: () -> Float,
+    isFirst: Boolean,
+    first: () -> Float,
     modifier: Modifier,
     actions: RemoteActions,
 ) {
     val look = LocalLook.current
     val turn by animateFloatAsState(if (open) 180f else 0f, tween(300, easing = Settle), label = "arrow")
     val surface by
-        animateColorAsState(if (filled) color.fill else look.notConnected.button, tween(300), label = "surface")
-    val text by animateColorAsState(if (filled) color.onFill else color.muted, tween(300), label = "text")
-    val line by animateColorAsState(if (filled) color.fill else color.line, tween(300), label = "line")
-    Key(
-        listOfNotNull(name, word).joinToString(),
-        modifier,
-        surface,
-        (if (filled) look.connected else look.notConnected).pressedArrow.compositeOver(surface),
-        pressedCorner = Dp.Infinity,
-        line = { line },
-        hold = hold,
-        held = color.held,
-        onPressed = actions.onSelectorPressed,
-        onKey = actions.onSelector,
-    ) {
-        Box(Modifier.fillMaxWidth(), Alignment.Center) {
-            Column(Modifier.namePlace(card), horizontalAlignment = Alignment.CenterHorizontally) {
-                Words(name, Type.tvName, text, least = Type.leastTvName)
-                if (word != null) Words(word, Type.state, look.underTvName)
+        animateColorAsState(
+            when {
+                isFirst -> color.fill.copy(alpha = 0f)
+                filled -> color.fill
+                else -> look.notConnected.button
+            },
+            tween(300),
+            label = "surface",
+        )
+    val text by
+        animateColorAsState(
+            when {
+                isFirst -> color.plain
+                filled -> color.onFill
+                else -> color.muted
+            },
+            tween(300),
+            label = "text",
+        )
+    val line by animateColorAsState(if (filled && !isFirst) color.fill else color.line, tween(300), label = "line")
+    val corner = if (first() > 0f) firstTvCorner(first()) else Dp.Infinity
+    FirstTv(color, first, modifier) {
+        Key(
+            listOfNotNull(name, word).joinToString(),
+            color = surface,
+            pressedColor = (if (filled) look.connected else look.notConnected).pressedArrow.compositeOver(surface),
+            corner = corner,
+            pressedCorner = corner,
+            line = { line },
+            hold = hold,
+            held = color.held,
+            onPressed = actions.onSelectorPressed,
+            onKey = actions.onSelector,
+        ) {
+            Box(Modifier.fillMaxWidth(), Alignment.Center) {
+                Column(Modifier.namePlace(card), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (first() > 0f)
+                        Icon(
+                            R.drawable.add,
+                            FirstTvParts.plus * first(),
+                            text,
+                            Modifier.padding(bottom = FirstTvParts.underPlus * first()),
+                        )
+                    Words(name, Type.tvName, text, least = Type.leastTvName)
+                    if (word != null) Words(word, Type.state, look.underTvName)
+                }
+                Icon(
+                    R.drawable.down,
+                    Sizes.topIcon,
+                    text,
+                    Modifier.align(Alignment.CenterEnd).padding(end = Sizes.besideArrow).graphicsLayer {
+                        rotationZ = turn
+                        alpha = leftOnCard(card()) * (1 - first())
+                    },
+                )
             }
-            Icon(
-                R.drawable.down,
-                Sizes.topIcon,
-                text,
-                Modifier.align(Alignment.CenterEnd).padding(end = Sizes.besideArrow).graphicsLayer {
-                    rotationZ = turn
-                    alpha = leftOnCard(card())
-                },
-            )
         }
     }
 }

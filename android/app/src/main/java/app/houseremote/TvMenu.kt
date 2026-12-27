@@ -246,18 +246,28 @@ private const val BETWEEN = .016f
 
 /** A thin light with soft ends that goes round at one steady speed. It is a row of soft dots seen through the edge. */
 @Composable
-private fun RoundLight(shape: Shape, color: Color, modifier: Modifier) {
+fun RoundLight(
+    shape: Shape,
+    color: Color,
+    modifier: Modifier,
+    line: Dp = Sizes.thinLine,
+    dotSize: Dp = Sizes.lightDot,
+) {
     val time =
         rememberInfiniteTransition(label = "light")
             .animateFloat(0f, 1f, infiniteRepeatable(tween(6_000, easing = LinearEasing)), label = "time")
     Box(
         modifier
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+                this.shape = shape
+                clip = true
+            }
             .drawWithCache {
-                val width = Sizes.thinLine.toPx()
+                val width = line.toPx()
                 val edge = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
                 val way = PathMeasure().apply { setPath(edge, true) }
-                val radius = Sizes.lightDot.toPx() / 2
+                val radius = dotSize.toPx() / 2
                 val dot =
                     Brush.radialGradient(
                         listOf(color.copy(alpha = DOT_STRENGTH), Color.Transparent),
