@@ -149,7 +149,8 @@ fun TvRemote(
         )
     val selectorLeft by
         animateFloatAsState(if (isFaded && !menuOpen) look.faded else 1f, tween(250), label = "selector")
-    val isConnected = status == Status.Connected
+    // Without a TV there is no connection to wait for.
+    val isConnected = tv == null || status == Status.Connected
     var isNameHeld by remember { mutableStateOf(false) }
     val held by heldPart(isNameHeld && tv != null)
 
@@ -164,7 +165,7 @@ fun TvRemote(
                     Modifier.zIndex(1f)
                         .fillMaxWidth()
                         .onSizeChanged { onHead(it.height) }
-                        .nameLine(greys.line, tvColor, isConnected || tv == null, { held }, card) {
+                        .nameLine(greys.line, tvColor, isConnected, { held }, card) {
                             selectorLeft * (1 - first.value)
                         },
                 ) {
@@ -187,7 +188,7 @@ fun TvRemote(
                             word = status?.word(),
                             open = menuOpen,
                             color = tvColor,
-                            isConnected = isConnected || tv == null,
+                            isConnected = isConnected,
                             hold = if (tv != null) Hold.Open else Hold.No,
                             card = card,
                             isFirst = isFirst,

@@ -588,8 +588,9 @@ object CardParts {
     /** How much of the higher selector goes upwards. */
     const val NAME_UP = .32f
 
-    /** The line under the name, as far down as the place of the name goes. */
-    val toLine = 13.5.dp
+    /** How much further down the name comes on a card than on the remote. The line under it ends there too. */
+    val nameDown = (name - Sizes.top) * (1 - NAME_UP)
+    val toLine = nameDown - Sizes.line
 
     const val STRENGTH = .6f
     const val STRENGTH_UNDER_SHEET = .15f
