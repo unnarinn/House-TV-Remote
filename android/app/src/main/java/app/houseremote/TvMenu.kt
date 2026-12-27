@@ -267,7 +267,8 @@ private fun RoundLight(shape: Shape, color: Color, modifier: Modifier) {
                 val onlyTheEdge = Paint().apply { blendMode = BlendMode.DstIn }
                 onDrawBehind {
                     repeat(DOTS) { i ->
-                        val at = way.getPosition((time.value + i * BETWEEN) % 1 * way.length)
+                        // Backwards along the edge, because Compose draws that counterclockwise.
+                        val at = way.getPosition((1 - time.value + i * BETWEEN) % 1 * way.length)
                         translate(at.x, at.y) { drawCircle(dot, radius, Offset.Zero) }
                     }
                     drawIntoCanvas { canvas ->
