@@ -3,8 +3,6 @@
 A phone remote for Google TV, NVIDIA Shield, Android TV and more. You pair each TV once. After that, all of them are
 connected when the app opens, so you can flip between them without waiting.
 
-No ads. For Android 10 and newer.
-
 <table>
   <tr>
     <td width="33%"><img src="design/screenshots/remote-dark.png" alt="The remote in dark mode"></td>
