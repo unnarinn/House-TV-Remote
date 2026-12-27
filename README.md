@@ -3,6 +3,9 @@
 A phone remote for Google TV, NVIDIA Shield, Android TV and more. You pair each TV once. After that, all of them are
 connected when the app opens, so you can flip between them without waiting.
 
+**Why I built it:**
+I like the minimalist design of the Google Home remote, but it doesn't work with some apps. The Google TV remote does, but it's buried inside the Google TV app. I also wanted keys for my TV on the Shield's remote, so I don't have to switch between the two. 
+
 <table>
   <tr>
     <td width="33%"><img src="design/screenshots/remote-dark.png" alt="The remote in dark mode"></td>
