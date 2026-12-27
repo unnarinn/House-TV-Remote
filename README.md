@@ -73,6 +73,12 @@ These projects worked out how the TVs talk to a remote, or wrote it down:
 [Libremote](https://github.com/sonalder-darlene/libremote-android-tv) and, for the Shield's list of apps,
 [shrmt](https://github.com/bnema/shrmt).
 
+## Licence
+
+[MIT](LICENSE). The font and the icons keep their own licences: [Instrument Sans](https://github.com/Instrument/instrument-sans)
+the [SIL Open Font License](design/fonts/OFL.txt), and Google's
+[Material Symbols](https://github.com/google/material-design-icons) the [Apache License 2.0](design/icons/LICENSE.txt).
+
 ---
 
 Co-authored by Claude. Not made by or connected to Google or NVIDIA.
