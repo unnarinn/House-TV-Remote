@@ -1,0 +1,13 @@
+// What House TV Apps on a TV answers. It is updated apart from this app, so it may have fields that are not here.
+syntax = "proto3";
+package app.houseremote.tvapps;
+
+message AppList {
+  repeated ListedApp apps = 1;  // the ones on the TV's home screen
+}
+
+message ListedApp {
+  string id = 1;  // its package name
+  string name = 2;  // in the language of the TV
+  bytes icon = 3;  // a square WebP picture of at most 192 x 192. Empty when the app has none
+}

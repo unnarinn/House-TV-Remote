@@ -23,7 +23,7 @@ No ads. For Android 10 and newer.
   </tr>
   <tr>
     <td valign="top"><b>Favorites bar</b><br>Two to five apps or keys on the remote itself.</td>
-    <td valign="top"><b>Apps</b><br>Open an app on the TV from a list on the phone, or find it in Google Play. On a Google TV, many apps open at their page in the TV's Play Store.</td>
+    <td valign="top"><b>Apps</b><br>Open an app on the TV from a list on the phone. A Shield lists all its apps. A Google TV has the well-known ones, and all of them with <a href="https://github.com/unnarinn/House-TV-Apps">House TV Apps</a> on the TV.</td>
     <td valign="top"><b>Side by side</b><br>Hold the name to see all your remotes and change them.</td>
   </tr>
   <tr>

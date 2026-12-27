@@ -8,24 +8,19 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -35,28 +30,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -301,74 +290,19 @@ private fun joined(names: List<String>) =
     if (names.size < 2) names.joinToString()
     else stringResource(R.string.and, names.dropLast(1).joinToString(), names.last())
 
-/** What [MoveQuestion] asks. */
-private class Question(val tv: Tv, val title: String, val text: String)
-
+/** Asks whether Keyboard and Apps may replace the keys in their spots on [tv]'s remote. */
 @Composable
-private fun questionAbout(tv: Tv): Question {
+fun moveQuestion(tv: Tv, remotes: Remotes): Question {
     val replaced = tv.saved.replaced
     val movers = replaced.map { (code, _) -> stringResource(knownKey(code).name) }
     val keys = replaced.flatMap { (_, spot) -> listOfNotNull(spot.press, spot.long) }
     val names = keys.map { it.app?.name ?: stringResource(it.known.name) }
     val text = if (movers.size > 1) R.string.they_would_replace else R.string.it_would_replace
-    return Question(tv, stringResource(R.string.move, joined(movers)), stringResource(text, joined(names)))
-}
-
-/** Asks in the middle of the screen whether Keyboard and Apps may replace the keys in their spots on [tv]'s remote. */
-@Composable
-fun MoveQuestion(tv: Tv?, remotes: Remotes) {
-    val look = LocalLook.current
-    var last by remember { mutableStateOf<Question?>(null) }
-    if (tv != null) last = questionAbout(tv) // what it says while it goes away
-    val question = last ?: return
-    AnimatedVisibility(tv != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(120))) {
-        Box(
-            Modifier.fillMaxSize()
-                .background(look.underPopup)
-                .semantics { paneTitle = question.title }
-                .pointerInput(Unit) { detectTapGestures { remotes.closePanel() } },
-            Alignment.Center,
-        ) {
-            val shape = RoundedCornerShape(Sizes.popupCorner)
-            Column(
-                Modifier.animateEnterExit(scaleIn(tween(300, easing = Settle), .94f))
-                    .padding(horizontal = Sizes.popupSide)
-                    .widthIn(max = Sizes.widest - Sizes.popupSide * 2)
-                    .then(look.menuShadow?.let { Modifier.dropShadow(shape, it) } ?: Modifier)
-                    .background(look.menu, shape)
-                    .pointerInput(Unit) { detectTapGestures {} } // a touch beside the answers does not close it
-                    .padding(horizontal = Sizes.popupInside)
-                    .padding(top = Sizes.popupTop, bottom = Sizes.popupInside),
-            ) {
-                val beside = Modifier.padding(horizontal = Sizes.besideHeading)
-                Words(question.title, Type.question, look.ink, beside, lines = Int.MAX_VALUE)
-                Spacer(Modifier.height(Sizes.sheetTextGap))
-                Words(question.text, Type.explanation, look.quiet, beside, lines = Int.MAX_VALUE)
-                Spacer(Modifier.height(Sizes.aboveBoxes))
-                Row(horizontalArrangement = Arrangement.spacedBy(Sizes.sheetGap)) {
-                    val color = look.of(question.tv.saved)
-                    Answer(R.string.do_not_move, look.pressedRow.compositeOver(look.menu), look.ink) {
-                        remotes.showBar(question.tv, replaces = false)
-                    }
-                    Answer(R.string.do_move, color.fill, color.onFill) {
-                        remotes.showBar(question.tv, replaces = true)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RowScope.Answer(word: Int, surface: Color, ink: Color, onPick: () -> Unit) {
-    val name = stringResource(word)
-    Key(
-        name,
-        Modifier.weight(1f).height(Sizes.answer),
-        surface,
-        LocalLook.current.pressedArrow.compositeOver(surface),
-        onKey = { onPick() },
-    ) {
-        Words(name, Type.setting, ink)
-    }
+    return Question(
+        tv,
+        stringResource(R.string.move, joined(movers)),
+        stringResource(text, joined(names)),
+        no = Answer(R.string.do_not_move) { remotes.showBar(tv, replaces = false) },
+        yes = Answer(R.string.do_move) { remotes.showBar(tv, replaces = true) },
+    )
 }

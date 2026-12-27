@@ -1,9 +1,12 @@
 package app.houseremote.protocol
 
+import app.houseremote.tvapps.ListedApp
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -29,7 +32,11 @@ private class FakeLink(
     override val canListen: Boolean = true,
 ) : Link {
     override val model = ""
-    val opened = mutableListOf<String>()
+    val opened = mutableListOf<OpenLink>()
+
+    /** The lists that the phone tries to pick up, by the link that asked for them. The test gives them. */
+    val lists = mutableMapOf<String, CompletableDeferred<List<ListedApp>?>>()
+    var asksWhetherOn = 0
     val sent = mutableListOf<Pair<Int, Press>>()
     val voice = mutableListOf<String>()
     val typed = mutableListOf<String>()
@@ -68,16 +75,24 @@ private class FakeLink(
         typed += "$field/$counter enter $action"
     }
 
-    override fun openApp(id: String) {
-        opened += id
+    override fun open(link: OpenLink) {
+        opened += link
     }
 
-    override fun openAppPage(id: String) {
-        opened += "page of $id"
+    override suspend fun pickUp(asked: ListApps): List<ListedApp>? {
+        val list = CompletableDeferred<List<ListedApp>?>()
+        lists[asked.link] = list
+        try {
+            return list.await()
+        } finally {
+            lists -= asked.link
+        }
     }
 
     /** The test answers. */
-    override fun askWhetherOn() = Unit
+    override fun askWhetherOn() {
+        asksWhetherOn++
+    }
 
     override fun close() {
         isClosed = true
@@ -91,10 +106,11 @@ class TvConnectionTest {
     private val attempts = mutableListOf<CompletableDeferred<Link>>()
     private val startedAt = mutableListOf<Long>()
     private val apps = mutableListOf<String>()
+    private val refused = mutableListOf<String>()
 
     private fun TestScope.start(): TvConnection {
         val tv =
-            TvConnection(backgroundScope, { currentTime }, onApp = { apps += it }) {
+            TvConnection(backgroundScope, { currentTime }, onApp = { apps += it }, onRefused = { refused += it }) {
                 startedAt += currentTime
                 CompletableDeferred<Link>().also { attempts += it }.await()
             }
@@ -300,7 +316,9 @@ class TvConnectionTest {
                 { press(OK, Press.Tap) },
                 { power() },
                 { voice() },
-                { openApp("app") },
+                { openAppByHouseTvApps("app") },
+                { openHouseTvAppsPage() },
+                { backgroundScope.launch { listApps() } },
                 { reach() },
                 { addressFound() },
                 {
@@ -454,24 +472,224 @@ class TvConnectionTest {
 
     @Test
     fun `an app that is touched during a short break opens when the TV is back, and never later`() = runTest {
-        for ((after, expected) in listOf(900L to listOf("app"), 1_000L to emptyList())) {
+        val app: TvConnection.() -> Unit = { openAppByHouseTvApps("app") }
+        val page: TvConnection.() -> Unit = { openHouseTvAppsPage() }
+        val cases =
+            listOf(
+                Triple(app, 999L, listOf(opensApp)),
+                Triple(app, 1_000L, emptyList()),
+                Triple(page, 4_999L, listOf(opensPage)),
+                Triple(page, 5_000L, emptyList()),
+            )
+        for ((touch, after, expected) in cases) {
             val tv = start()
-            tv.openApp("app")
+            tv.touch()
             wait(after)
-            assertEquals(expected, ready().opened)
+            assertEquals("after $after ms", expected, ready().opened)
             tv.close()
         }
     }
 
+    private val opensApp = OpenLink("housetvapps://open/app")
+    private val opensYouTube = OpenLink("https://www.youtube.com", "com.google.android.youtube.tv", true)
+    private val opensPage =
+        OpenLink("https://play.google.com/store/apps/details?id=app.houseremote.tvapps", "com.android.vending")
+
+    /** One that has no link of its own is not opened at all. */
     @Test
-    fun `an app that the TV refuses to open gets its page opened when the TV is back`() = runTest {
+    fun `an app that the TV refuses to open is named, and nothing is sent for it again`() = runTest {
         val tv = start()
         val link = ready()
+        tv.openApp("com.google.android.youtube.tv")
         tv.openApp("app")
-        link.tv.appRefused("app")
+        tv.openAppByHouseTvApps("app")
+        runCurrent()
+        assertEquals(listOf(opensYouTube, opensApp), link.opened)
+        for (one in listOf(opensYouTube, opensApp, opensPage)) link.tv.refused(one)
         link.tv.closed()
         runCurrent()
-        assertEquals(listOf("page of app"), ready().opened)
+        val next = ready()
+        link.tv.refused(opensYouTube)
+        runCurrent()
+        assertEquals(listOf("com.google.android.youtube.tv", "app.houseremote.tvapps"), refused)
+        assertEquals(emptyList<Any>(), next.opened)
+    }
+
+    /**
+     * What is sent to a TV that is about to hang up is lost. Of what is touched meanwhile, only the last one is meant.
+     */
+    @Test
+    fun `after a refusal, links wait until the TV speaks again or is back, and then go once`() = runTest {
+        val app: TvConnection.() -> Unit = { openApp("com.google.android.youtube.tv") }
+        val page: TvConnection.() -> Unit = { openHouseTvAppsPage() }
+        val cases =
+            listOf(
+                Triple(true, listOf(page, app, app), opensYouTube),
+                Triple(true, listOf(app, page, page), opensPage),
+                Triple(false, listOf(page, app, app), opensYouTube),
+                Triple(false, listOf(app, page, page), opensPage),
+            )
+        for ((hangsUp, touches, meant) in cases) {
+            val tv = start()
+            val link = ready()
+            link.tv.refused(opensApp)
+            for (touch in touches) tv.touch()
+            val listing = asks(tv)
+            assertEquals(emptyList<Any>(), link.opened)
+            assertEquals("the TV is made to speak", 1, link.asksWhetherOn)
+            val last =
+                if (hangsUp) {
+                    link.tv.closed()
+                    runCurrent()
+                    ready()
+                } else {
+                    repeat(2) { link.tv.heard(null, null) }
+                    runCurrent()
+                    link
+                }
+            val asked = OpenLink(last.lists.keys.single())
+            assertEquals("hangs up: $hangsUp", listOf(meant, asked), last.opened)
+            tv.openAppByHouseTvApps("app")
+            runCurrent()
+            assertEquals("the next one goes at once", opensApp, last.opened.last())
+            listing.cancel()
+            tv.close()
+        }
+    }
+
+    private val list = listOf(ListedApp("com.example.films", "Films"))
+
+    private fun TestScope.asks(tv: TvConnection) = async { tv.listApps() }.also { runCurrent() }
+
+    private fun TestScope.idle(link: FakeLink, seconds: Int) =
+        repeat(seconds) {
+            wait(1_000)
+            link.tv.heard(null, null)
+        }
+
+    /** Answers the only question that is open. */
+    private fun TestScope.give(link: FakeLink, list: List<ListedApp>?) {
+        link.lists.values.single().complete(list)
+        runCurrent()
+    }
+
+    @Test
+    fun `asking for the apps ends with the list, with a refusal or after ten seconds, and keys go on`() = runTest {
+        val tv = start()
+        val link = ready()
+        val ways =
+            listOf<Pair<() -> Unit, Listing>>(
+                { give(link, list) } to Listing.Apps(list),
+                {
+                    link.tv.refused(link.opened.last())
+                    link.tv.heard(true, null)
+                } to Listing.Missing,
+                { wait(1) } to Listing.NoAnswer,
+            )
+        for ((end, expected) in ways) {
+            val listing = asks(tv)
+            assertEquals(OpenLink(link.lists.keys.single()), link.opened.last())
+            repeat(3) {
+                wait(3_333)
+                tv.press(OK, Press.Tap)
+            }
+            runCurrent()
+            assertTrue(listing.isActive)
+            end()
+            runCurrent()
+            assertEquals(expected, listing.getCompleted())
+            assertTrue("it is not waited for any more", link.lists.isEmpty())
+        }
+        assertEquals("each question is a new one", 3, link.opened.distinct().size)
+        assertEquals(9, link.sent.size)
+        assertEquals("only what was opened is named", emptyList<String>(), refused)
+    }
+
+    @Test
+    fun `the TV is asked once more when something else than the list comes`() = runTest {
+        val tv = start()
+        val link = ready()
+        for ((second, expected) in listOf(list to Listing.Apps(list), null to Listing.NoAnswer)) {
+            link.opened.clear()
+            val listing = asks(tv)
+            idle(link, seconds = 9)
+            give(link, null)
+            idle(link, seconds = 9)
+            give(link, second)
+            assertEquals(expected, listing.getCompleted())
+            assertEquals(2, link.opened.distinct().size)
+        }
+    }
+
+    @Test
+    fun `a late refusal of one question ends neither the next nor one beside it`() = runTest {
+        val tv = start()
+        val link = ready()
+        val first = asks(tv)
+        val old = link.opened.single()
+        first.cancel()
+        val next = asks(tv)
+        val beside = asks(tv)
+        link.tv.refused(old)
+        runCurrent()
+        assertTrue(next.isActive && beside.isActive)
+        link.tv.refused(link.opened.last())
+        runCurrent()
+        assertEquals(Listing.Missing, beside.getCompleted())
+        give(link, list)
+        assertEquals(Listing.Apps(list), next.getCompleted())
+        assertEquals(emptyList<String>(), refused)
+    }
+
+    @Test
+    fun `a TV that is not connected is asked when it is back within a second and the list is still wanted`() = runTest {
+        for ((after, isWanted, isAsked) in
+            listOf(Triple(999L, true, true), Triple(1_000L, true, false), Triple(500L, false, false))) {
+            val tv = start()
+            val listing = asks(tv)
+            if (!isWanted) listing.cancel()
+            wait(after)
+            assertEquals(if (isAsked) 1 else 0, ready().opened.size)
+            assertEquals("after $after ms", isAsked, listing.isActive)
+            tv.close()
+        }
+    }
+
+    /** The first link may have gone into a connection that was already dead. */
+    @Test
+    fun `while the list is awaited, its link goes once over each new connection, also when another TV is chosen`() =
+        runTest {
+            val tv = start()
+            val first = ready()
+            val listing = asks(tv)
+            tv.select(false)
+            wait(6_000)
+            fun next(link: FakeLink): FakeLink {
+                link.tv.closed()
+                runCurrent()
+                return ready()
+            }
+            val second = next(first)
+            idle(second, seconds = 3)
+            assertEquals(first.opened, second.opened)
+            assertEquals(1, second.opened.size)
+            give(first, list)
+            assertEquals(Listing.Apps(list), listing.getCompleted())
+            wait(5_000)
+            assertEquals("nobody waits for it any more", emptyList<Any>(), next(second).opened)
+        }
+
+    @Test
+    fun `nothing is waited for any more when the app is left or the TV removed`() = runTest {
+        for (leave in listOf<TvConnection.() -> Unit>({ hide() }, { close() })) {
+            val tv = start()
+            val link = ready()
+            val listing = asks(tv)
+            tv.leave()
+            wait(4_000)
+            assertEquals(Listing.NoAnswer, listing.getCompleted())
+            assertTrue(link.lists.isEmpty())
+        }
     }
 
     @Test
@@ -786,14 +1004,15 @@ class TvConnectionTest {
 
     @Test
     fun `what is typed during a break reaches the same field, and never another one`() = runTest {
-        for ((next, expected) in
+        for ((next, after, expected) in
             listOf(
-                search("du", counter = 5) to listOf("on", "1/5 2-2 ne", "1/5 enter 3"),
+                Triple(search("du", counter = 5), 999L, listOf("on", "1/5 2-2 ne", "1/5 enter 3")),
+                Triple(search("du", counter = 5), 1_000L, listOf("on", "1/5 2-2 ne")), // too late for Enter
                 // The last letter was lost with the link.
-                search("d", counter = 5) to listOf("on", "1/5 1-1 une", "1/5 enter 3"),
-                search("du", counter = 5).copy(isSecret = true) to listOf("on"),
-                search("", id = 2) to listOf("on"),
-                null to listOf("on"),
+                Triple(search("d", counter = 5), 999L, listOf("on", "1/5 1-1 une", "1/5 enter 3")),
+                Triple(search("du", counter = 5).copy(isSecret = true), 999L, listOf("on")),
+                Triple(search("", id = 2), 999L, listOf("on")),
+                Triple(null, 999L, listOf("on")),
             )) {
             val tv = start()
             val old = ready()
@@ -806,7 +1025,7 @@ class TvConnectionTest {
             tv.write(field, "dune")
             tv.enter(field)
             val fresh = ready()
-            wait(900)
+            wait(after)
             openField(tv, fresh, next)
             assertEquals("$next", expected, fresh.typed)
             assertEquals("$next", listOf("on", "1/4 0-0 du"), old.typed)
@@ -983,12 +1202,23 @@ class TvConnectionTest {
         tv.networkFound()
         tv.show()
         runCurrent()
-        val stale = ready()
-        slept = 60_000
-        tv.press(OK, Press.Tap)
-        runCurrent()
-        assertTrue(stale.sent.isEmpty())
-        assertEquals(listOf(OK to Press.Tap), ready().sent)
+        val touches =
+            listOf<TvConnection.() -> Unit>(
+                { press(OK, Press.Tap) },
+                { openHouseTvAppsPage() },
+                { backgroundScope.launch { listApps() } },
+            )
+        var link = ready()
+        for ((i, touch) in touches.withIndex()) {
+            slept += 60_000
+            tv.touch()
+            runCurrent()
+            assertEquals("touch $i", 0, link.sent.size + link.opened.size)
+            link = ready()
+            assertEquals("touch $i", 1, link.sent.size + link.opened.size)
+            link.sent.clear()
+            link.opened.clear()
+        }
         val before = attempts.size
         tv.hide()
         slept += 60_000

@@ -14,8 +14,7 @@ import org.json.JSONObject
 /**
  * [key] is the hash of the TV's public key, [host] only where it was last seen, [color] its place in [TvHues]. [name]
  * is what the TV calls itself, and [called] what its owner calls it instead. [spots] is what its remote has in them,
- * and [favorites] the bar with its favorites. [found] are the apps that were picked for it in Google Play, the newest
- * first.
+ * and [favorites] the bar with its favorites.
  */
 data class SavedTv(
     val key: String,
@@ -26,13 +25,12 @@ data class SavedTv(
     val called: String? = null,
     val spots: List<Spot> = List(SPOTS) { Spot() },
     val favorites: Favorites = Favorites(),
-    val found: List<TvApp> = emptyList(),
 ) {
     fun looksLike(tv: FoundTv) = tv.isSame(name, id)
 }
 
-/** A Shield's [apps] as they were last, and the [pass] to ask for them again. */
-class SavedApps(val pass: ShieldPass, val apps: List<TvApp>)
+/** The [apps] that a TV had last, and the [pass] to ask for them again, which only a Shield has. */
+class SavedApps(val pass: ShieldPass?, val apps: List<TvApp>)
 
 data class SavedTvs(val tvs: List<SavedTv>, val current: String?)
 
@@ -58,33 +56,15 @@ class Saved(context: Context) {
 
     @Synchronized fun save(saved: SavedTvs) = tvs.write(saved.toJson().encodeToByteArray())
 
-    fun apps(tv: SavedTv): SavedApps? {
-        val json = JSONObject(fileOfApps(tv).read()?.decodeToString() ?: return null)
-        val list = json.getJSONArray("apps")
-        val identity = Identity.load(json.getBytes("key"), json.getBytes("certificate"))
-        return SavedApps(
-            ShieldPass(identity, json.getString("shield")),
-            list.objects().map { it.toApp() },
-        )
-    }
+    /** Null when the TV has never said which apps it has. Reading a file while it is written would undo that. */
+    @Synchronized fun apps(tv: SavedTv) = fileOfApps(tv).read()?.decodeToString()?.let(::savedApps)
 
-    @Synchronized
-    fun save(tv: SavedTv, saved: SavedApps) {
-        val json =
-            JSONObject()
-                .put("key", Base64.getEncoder().encodeToString(saved.pass.identity.keyBytes))
-                .put("certificate", Base64.getEncoder().encodeToString(saved.pass.identity.certificateBytes))
-                .put("shield", saved.pass.shieldKey)
-                .put("apps", saved.apps.toJson())
-        fileOfApps(tv).write(json.toString().encodeToByteArray())
-    }
+    @Synchronized fun save(tv: SavedTv, saved: SavedApps) = fileOfApps(tv).write(saved.toJson().encodeToByteArray())
 
     /** The pass goes with the apps. */
     @Synchronized fun forgetApps(tv: SavedTv) = fileOfApps(tv).delete()
 
     private fun fileOfApps(tv: SavedTv) = AtomicFile(File(folder, "apps-${tv.key}.json"))
-
-    private fun JSONObject.getBytes(name: String) = Base64.getDecoder().decode(getString(name))
 
     private fun AtomicFile.read() =
         try {
@@ -119,7 +99,6 @@ fun savedTvs(text: String): SavedTvs {
                 tv.optString("called").ifEmpty { null },
                 tv.optJSONArray("spots").let { spots -> List(SPOTS) { spots?.optJSONObject(it).toSpot() } },
                 tv.optJSONObject("favorites")?.toFavorites() ?: Favorites(),
-                tv.optJSONArray("found")?.objects().orEmpty().map { it.toApp() },
             )
         },
         json.optString("current").ifEmpty { null },
@@ -140,11 +119,30 @@ fun SavedTvs.toJson(): String {
                 .put("color", tv.color)
                 .put("called", tv.called)
                 .put("spots", spots)
-                .put("favorites", tv.favorites.toJson())
-                .put("found", tv.found.toJson()),
+                .put("favorites", tv.favorites.toJson()),
         )
     }
     return JSONObject().put("tvs", list).put("current", current).toString()
+}
+
+/** Reads what [toJson] of any version of this app has written. */
+fun savedApps(text: String): SavedApps {
+    val json = JSONObject(text)
+    fun bytes(name: String) = Base64.getDecoder().decode(json.getString(name))
+    val pass =
+        if (json.has("shield")) ShieldPass(Identity.load(bytes("key"), bytes("certificate")), json.getString("shield"))
+        else null
+    return SavedApps(pass, json.getJSONArray("apps").objects().map { it.toApp() })
+}
+
+fun SavedApps.toJson(): String {
+    val json = JSONObject()
+    if (pass != null)
+        json
+            .put("key", Base64.getEncoder().encodeToString(pass.identity.keyBytes))
+            .put("certificate", Base64.getEncoder().encodeToString(pass.identity.certificateBytes))
+            .put("shield", pass.shieldKey)
+    return json.put("apps", JSONArray(apps.map { it.toJson() })).toString()
 }
 
 private fun JSONArray.objects() = List(length(), ::getJSONObject)
@@ -175,7 +173,5 @@ private fun JSONObject.toOwnKey() = OwnKey(getString("tv"), getInt("code"), optJ
 private fun OwnKey.toJson() = JSONObject().put("tv", tv).put("code", code).put("app", app?.toJson())
 
 private fun JSONObject.toApp() = TvApp(getString("id"), getString("name"))
-
-private fun List<TvApp>.toJson() = JSONArray().also { list -> for (app in this) list.put(app.toJson()) }
 
 private fun TvApp.toJson() = JSONObject().put("id", id).put("name", name)

@@ -99,8 +99,6 @@ class Look(
     val behindCards: Color,
     val cardLine: Color,
     val sheet: Color,
-    /** That of Google Play's pages, which the sheet round them has too. */
-    val page: Color,
     val raised: Color,
     val pressed: Color,
     val pressedArrow: Color,
@@ -175,7 +173,6 @@ private val Dark =
         behindCards = Color.Black,
         cardLine = Color(0xff1f2023),
         sheet = Color(0xff1a1b1d),
-        page = Color(0xff121212),
         raised = Color(0xff292a2e),
         pressed = Color(0xff46484e),
         pressedArrow = Color(0x12ffffff),
@@ -233,7 +230,6 @@ private val Light =
         behindCards = Color(0xffe3e5e9),
         cardLine = Color(0xffd3d6db),
         sheet = Color(0xfff0f1f3),
-        page = Color.White,
         raised = Color(0xffe3e5e9),
         pressed = Color(0xffd3d6db),
         pressedArrow = Color(0x0d000000),
@@ -289,6 +285,7 @@ object Type {
     val remoteName = style(26, 600)
     val pageTitle = style(34, 600)
     val setting = style(17, 600)
+    val answer = setting.copy(textAlign = TextAlign.Center)
     val appSettings = style(15, 600)
     val licence = style(13, 500)
     val heading = style(15, 600)
@@ -420,9 +417,6 @@ object Sizes {
     /** How much of the screen the sheet with the apps covers at most. */
     const val HIGHEST_SHEET = .72f
 
-    /** The same for a page of Google Play. */
-    const val HIGHEST_PAGE = .93f
-
     /** From the top of a sheet with a search field to the end of the first row that was found. */
     val overKeyboard = 256.dp
     val tileCorner = 20.dp
@@ -486,11 +480,14 @@ object Sizes {
     val switchDot = 22.dp
     val switchEnd = 16.dp
 
-    /** The question whether Keyboard and Apps move. */
+    /** A question in the middle of the screen. */
     val popupSide = 32.dp
     val popupCorner = 32.dp
     val popupInside = 20.dp
     val popupTop = 26.dp
+
+    /** How much wider "Open Play Store" is than the answer beside it. */
+    const val LONG_ANSWER = 1.5f
 
     /** The list of keys. */
     val besideHeading = 4.dp

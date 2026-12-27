@@ -167,7 +167,8 @@ fun ColumnScope.KeyList(place: Place, remotes: Remotes, panel: Panel.Apps? = nul
     Spacer(Modifier.height(Sizes.underHeading))
     Search(search.text)
     Spacer(Modifier.height(Sizes.aboveKeys))
-    if (panel?.failed == true && !hasApps) NotAnswering()
+    // About apps that the TV has listed before, it is only said when they were asked for.
+    if (panel?.failed == true && (panel.onlyKnown || !hasApps)) NotAnswering()
     // Another search starts at its top, and so does the list when the apps come above the keys.
     TileGrid(remember(sought, hasApps) { LazyGridState() }, Modifier.weight(1f)) {
         fun heading(name: Int, isFirst: Boolean) =
@@ -182,7 +183,7 @@ fun ColumnScope.KeyList(place: Place, remotes: Remotes, panel: Panel.Apps? = nul
         if (panel != null && hasApps) {
             if (apps.isNotEmpty()) heading(R.string.apps, isFirst = true)
             appTiles(apps, panel, remotes)
-            if (!panel.isShield) moreApps(search, panel, remotes)
+            if (panel.onlyKnown) moreApps(search, panel, remotes)
         }
         for ((group, keys) in groups) {
             val name = group.name ?: R.string.keys.takeIf { hasApps }
@@ -195,10 +196,10 @@ fun ColumnScope.KeyList(place: Place, remotes: Remotes, panel: Panel.Apps? = nul
     }
 }
 
-/** [spoken] also stands in the empty field. [onSearch] is for the search key of the keyboard. */
 @Composable
-fun Search(text: TextFieldState, spoken: String = stringResource(R.string.search), onSearch: () -> Unit = {}) {
+fun Search(text: TextFieldState) {
     val look = LocalLook.current
+    val spoken = stringResource(R.string.search)
     val focus = LocalFocusManager.current
     BasicTextField(
         text,
@@ -209,10 +210,7 @@ fun Search(text: TextFieldState, spoken: String = stringResource(R.string.search
             .semantics { contentDescription = spoken },
         textStyle = Type.search.copy(color = look.ink),
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-        onKeyboardAction = {
-            focus.clearFocus()
-            onSearch()
-        },
+        onKeyboardAction = { focus.clearFocus() },
         lineLimits = TextFieldLineLimits.SingleLine,
         cursorBrush = SolidColor(look.ink),
         decorator = { letters ->
