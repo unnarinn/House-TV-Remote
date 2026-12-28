@@ -25,24 +25,32 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
+ * How much of the colour is left in the top row: in a TV's name, in Power, and in the line and the light while the name
+ * is held. The line at rest has shades of its own.
+ */
+private const val TOP_ROW = .4f
+
+/**
  * The colours of the remote itself. [dial] is a gradient from top to bottom. [homeLight] is the middle of the light
  * behind the icon of Home. [pressedRound] is also for the spots and the favorites bar, [pressedArrow] lies on top of
- * the D-pad or the first TV, and [pressedIcon] is for Select too. [line] is the one under the top row. [logo] is how
- * much there is of the icons of apps, which have colours of their own.
+ * the D-pad or the first TV, and [pressedIcon] is for Select too. [line] is the one under the top row. [red] is for
+ * removing something. [logo] is how much there is of the icons of apps, which have colours of their own.
  */
 class Greys(
     val dial: Pair<Color, Color>,
     val button: Color,
     val icon: Color,
     val line: Color,
-    val power: Color,
+    val red: Color,
     val homeLight: Color,
     val pressed: Color,
     val pressedRound: Color,
     val pressedArrow: Color,
     val pressedIcon: Color,
     val logo: Float,
-)
+) {
+    val power = lerp(icon, red, TOP_ROW)
+}
 
 /** [part] of the way from [from] to [to]. */
 fun between(from: Greys, to: Greys, part: Float) =
@@ -51,7 +59,7 @@ fun between(from: Greys, to: Greys, part: Float) =
         lerp(from.button, to.button, part),
         lerp(from.icon, to.icon, part),
         lerp(from.line, to.line, part),
-        lerp(from.power, to.power, part),
+        lerp(from.red, to.red, part),
         lerp(from.homeLight, to.homeLight, part),
         lerp(from.pressed, to.pressed, part),
         lerp(from.pressedRound, to.pressedRound, part),
@@ -62,6 +70,9 @@ fun between(from: Greys, to: Greys, part: Float) =
 
 /** A TV's hue as a colour of this lightness and chroma. */
 class Shade(private val lightness: Float, private val chroma: Float) {
+    /** The same, with only as much of the colour as the top row has. */
+    fun inTopRow() = Shade(lightness, chroma * TOP_ROW)
+
     fun of(hue: Int): Color {
         val turned = Math.toRadians(hue.toDouble())
         val a = chroma * cos(turned).toFloat()
@@ -71,11 +82,14 @@ class Shade(private val lightness: Float, private val chroma: Float) {
 }
 
 /**
- * One TV's colour. [fill] is a button in it, and [onFill] what is on that. The TV's name is [onFill] too, and [muted]
- * while it is not connected. Under the name the line is [underName], [underNameOff] while not connected, and [plain] or
- * [muted] while the name is held. [line] goes round Voice on a TV that is off, and round the first TV. [held] spreads
- * from the finger over other things that are held, and [edge] goes round the TV's card. [glow] is the light behind
- * Select and the name, and [rim] the line round Voice while the TV listens.
+ * One TV's colour. [fill] is a button in it, and [onFill] what is on that. [muted] is for signs of a TV that is not
+ * connected. [line] goes round Voice on a TV that is off, and round the first TV. [held] spreads from the finger over
+ * things that are held, and [edge] goes round the TV's card. [glow] is the light behind Select, and [rim] the line
+ * round Voice while the TV listens.
+ *
+ * The top row has less of the colour. The TV's name is [name], and [nameOff] while it is not connected. The line under
+ * it is [underName] or [underNameOff], and while the name is held [underHeld] or [nameOff], with [nameGlow] as its
+ * light.
  */
 class TvColor(
     val plain: Color,
@@ -89,6 +103,10 @@ class TvColor(
     val edge: Color,
     val glow: Color,
     val rim: Color,
+    val name: Color,
+    val nameOff: Color,
+    val underHeld: Color,
+    val nameGlow: Color,
 )
 
 /**
@@ -145,6 +163,10 @@ class Look(
             edge.of(hue),
             glow.of(hue),
             rim.of(hue),
+            name = onFill.inTopRow().of(hue),
+            nameOff = muted.inTopRow().of(hue),
+            underHeld = plain.inTopRow().of(hue),
+            nameGlow = glow.inTopRow().of(hue),
         )
     }
 
@@ -159,7 +181,7 @@ private val Dark =
                 button = Color(0xff1a1b1d),
                 icon = Color(0xffcdd0d6),
                 line = Color(0x1affffff),
-                power = Color(0xfff45a56),
+                red = Color(0xfff45a56),
                 homeLight = Color(0x14cdd0d6),
                 pressed = Color(0xff46484e),
                 pressedRound = Color(0xff292a2e),
@@ -173,7 +195,7 @@ private val Dark =
                 button = Color(0xff101012),
                 icon = Color(0xff2a2c2f),
                 line = Color(0x0dffffff),
-                power = Color(0xff83312e),
+                red = Color(0xff83312e),
                 homeLight = Color(0x00cdd0d6),
                 pressed = Color(0xff1e1f22),
                 pressedRound = Color(0xff1a1b1d),
@@ -203,8 +225,8 @@ private val Dark =
         fill = Shade(.31f, .065f),
         onFill = Shade(.88f, .07f),
         line = Shade(.31f, .058f),
-        underName = Shade(.62f, .115f),
-        underNameOff = Shade(.4f, .07f),
+        underName = Shade(.52f, .046f),
+        underNameOff = Shade(.35f, .028f),
         muted = Shade(.57f, .08f),
         held = Shade(.5f, .11f),
         edge = Shade(.52f, .1f),
@@ -220,7 +242,7 @@ private val Light =
                 button = Color(0xfff0f1f3),
                 icon = Color(0xff74777f),
                 line = Color(0x1f141820),
-                power = Color(0xffd4302e),
+                red = Color(0xffd4302e),
                 homeLight = Color(0xd1ffffff),
                 pressed = Color(0xffd3d6db),
                 pressedRound = Color(0xffe3e5e9),
@@ -234,7 +256,7 @@ private val Light =
                 button = Color(0xfff9f9fa),
                 icon = Color(0xffdcdee1),
                 line = Color(0x0f141820),
-                power = Color(0xffef958b),
+                red = Color(0xffef958b),
                 homeLight = Color(0x00ffffff),
                 pressed = Color(0xffeceef0),
                 pressedRound = Color(0xfff0f1f3),
@@ -264,8 +286,8 @@ private val Light =
         fill = Shade(.91f, .05f),
         onFill = Shade(.36f, .1f),
         line = Shade(.89f, .045f),
-        underName = Shade(.62f, .14f),
-        underNameOff = Shade(.8f, .07f),
+        underName = Shade(.69f, .056f),
+        underNameOff = Shade(.84f, .028f),
         muted = Shade(.65f, .095f),
         held = Shade(.8f, .09f),
         edge = Shade(.72f, .1f),

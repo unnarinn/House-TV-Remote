@@ -388,8 +388,8 @@ private fun Selector(
         animateColorAsState(
             when {
                 isFirst -> color.plain
-                isConnected -> color.onFill
-                else -> color.muted
+                isConnected -> color.name
+                else -> color.nameOff
             },
             tween(300),
             label = "text",
