@@ -15,6 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Brush
@@ -112,7 +114,7 @@ private fun Color.part(part: Float) = copy(alpha = part)
 val Voice.strength
     get() = lerp(MUTED, 1f, lit)
 
-/** The light that falls on the D-pad. */
+/** The light that falls on the D-pad. How it fades depends on the loudness, so it is another one in every frame. */
 fun DrawScope.drawGlow(eclipse: Eclipse) {
     val voice = eclipse.voice ?: return
     if (eclipse.cover == 0f) return
@@ -131,30 +133,28 @@ fun DrawScope.drawGlow(eclipse: Eclipse) {
 }
 
 /** The bright line in the gap round Select. */
-fun DrawScope.drawRim(eclipse: Eclipse) {
-    val voice = eclipse.voice ?: return
-    if (eclipse.cover == 0f) return
+fun Modifier.rim(eclipse: Eclipse) = drawWithCache {
+    val voice = eclipse.voice ?: return@drawWithCache onDrawBehind {}
     val stops = Round.map { (at, part) -> at to voice.color.rim.part(part) }
-    val strength = (.6f + .4f * eclipse.level) * eclipse.cover * voice.strength
-    rotate(Math.toDegrees(.7 * eclipse.seconds).toFloat()) {
-        drawCircle(Brush.sweepGradient(*stops.toTypedArray()), alpha = strength)
+    val line = Brush.sweepGradient(*stops.toTypedArray())
+    onDrawBehind {
+        if (eclipse.cover == 0f) return@onDrawBehind
+        val strength = (.6f + .4f * eclipse.level) * eclipse.cover * voice.strength
+        rotate(Math.toDegrees(.7 * eclipse.seconds).toFloat()) { drawCircle(line, alpha = strength) }
     }
 }
 
 /** Select itself. The [dark] closes from its edge inwards, and opens again the same way. */
-fun DrawScope.drawShade(eclipse: Eclipse, dark: Color) {
-    val voice = eclipse.voice ?: return
-    if (eclipse.cover == 0f) return
+fun Modifier.shade(eclipse: Eclipse, dark: Color) = drawWithCache {
+    val voice = eclipse.voice ?: return@drawWithCache onDrawBehind {}
     val radius = size.minDimension / 2
-    val ring = Stroke(radius * eclipse.cover)
-    val middle = radius * (1 - eclipse.cover / 2)
-    val edge =
-        Brush.radialGradient(
-            .62f to voice.color.plain.part(0f),
-            1f to voice.color.plain.part((.2f + .3f * eclipse.level) * voice.strength),
-            center = size.center,
-            radius = radius,
-        )
-    drawCircle(dark, middle, style = ring)
-    drawCircle(edge, middle, style = ring)
+    val plain = voice.color.plain
+    val edge = Brush.radialGradient(.62f to plain.part(0f), 1f to plain, center = size.center, radius = radius)
+    onDrawBehind {
+        if (eclipse.cover == 0f) return@onDrawBehind
+        val ring = Stroke(radius * eclipse.cover)
+        val middle = radius * (1 - eclipse.cover / 2)
+        drawCircle(dark, middle, style = ring)
+        drawCircle(edge, middle, style = ring, alpha = (.2f + .3f * eclipse.level) * voice.strength)
+    }
 }

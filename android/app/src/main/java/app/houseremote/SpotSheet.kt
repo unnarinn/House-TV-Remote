@@ -44,6 +44,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -105,6 +106,7 @@ fun CardsUnder(question: TvQuestion) {
 }
 
 @Composable
+@ReadOnlyComposable
 fun Place.title() =
     stringResource(
         when (this) {
@@ -128,10 +130,10 @@ fun AppSign(
     size: Dp,
     color: Color,
     signStyle: (String) -> TextStyle,
-    around: Modifier = Modifier,
+    modifier: Modifier = Modifier,
     strength: Float = 1f,
 ) =
-    AppIcon(app.id, size, around, strength) {
+    AppIcon(app.id, size, modifier, strength) {
         val letter = app.name.take(1)
         Words(letter, signStyle(letter), color)
     }

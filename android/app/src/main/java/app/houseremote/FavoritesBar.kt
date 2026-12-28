@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -70,10 +71,10 @@ private fun barShape(isFirst: Boolean, isLast: Boolean): Shape {
 
 /** The favorites of [tv]'s remote. [scale] is how much of their size the keys of that have. */
 @Composable
-fun FavoritesBar(tv: Tv, scale: Float, greys: Greys, look: SpotLook, card: () -> Float, breath: Modifier) {
+fun FavoritesBar(tv: Tv, scale: Float, greys: Greys, look: SpotLook, card: () -> Float, breath: () -> Float) {
     val size = tv.saved.favorites.size
     Row(
-        Modifier.onPlaced { look.places?.barIsAt(it) }.fillMaxWidth().height(Sizes.bar * scale).then(breath),
+        Modifier.onPlaced { look.places?.barIsAt(it) }.fillMaxWidth().height(Sizes.bar * scale).breathing(breath),
         Arrangement.spacedBy(Sizes.barGap),
     ) {
         for (index in 0 until size) key(tv, index) {
@@ -120,7 +121,7 @@ private fun RowScope.Favorite(
             hold = if (bar.isCard || key == null) Hold.No else Spot(key).hold,
             onKey = { bar.onFavorite(tv, index, it) },
         ) { pressed ->
-            Box(growing(key), Alignment.Center) {
+            Box(Modifier.growing(key), Alignment.Center) {
                 val color = if (pressed) greys.pressedIcon else greys.icon
                 if (key == null) Icon(R.drawable.add, Sizes.emptyBarIcon, if (isBeingFilled) plain else look.quiet)
                 else FavoriteSign(key, tv.saved.favorites.size, color, greys.logo)
@@ -205,6 +206,7 @@ fun BarSettings(tv: Tv, remotes: Remotes) {
 }
 
 @Composable
+@ReadOnlyComposable
 private fun BarPlace.word() =
     stringResource(
         when (this) {
@@ -286,12 +288,14 @@ private fun <T> Choices(
 
 /** The names with "and" before the last one. */
 @Composable
+@ReadOnlyComposable
 private fun joined(names: List<String>) =
     if (names.size < 2) names.joinToString()
     else stringResource(R.string.and, names.dropLast(1).joinToString(), names.last())
 
 /** Asks whether Keyboard and Apps may replace the keys in their spots on [tv]'s remote. */
 @Composable
+@ReadOnlyComposable
 fun moveQuestion(tv: Tv, remotes: Remotes): Question {
     val replaced = tv.saved.replaced
     val movers = replaced.map { (code, _) -> stringResource(knownKey(code).name) }

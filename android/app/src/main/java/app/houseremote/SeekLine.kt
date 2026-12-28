@@ -314,7 +314,7 @@ fun CacheDrawScope.position(
 /**
  * What stands beside and under the line while something is playing, and where a finger pulls it: from the top of this
  * to [seekEnd]. [title] is how far down the title begins, and [titleLeft] how much of it is left. The name is [held],
- * or on a [card].
+ * or on a [card]. [isCovered] while something else lies over all of it.
  */
 @Composable
 fun BoxScope.WhatIsPlaying(
@@ -326,11 +326,12 @@ fun BoxScope.WhatIsPlaying(
     held: () -> Float,
     card: () -> Float,
     titleLeft: () -> Float,
-    reach: Modifier,
+    isCovered: Boolean,
 ) {
     val seek = look.seek
     val video = seek.video ?: return
     val quiet = LocalLook.current.quiet
+    val reach = Modifier.outOfReach(isCovered)
     val there = { look.there(held(), card()) * look.strength }
     if (video.length > 0) {
         val positionColor = if (seek.isTouched) color.name else quiet

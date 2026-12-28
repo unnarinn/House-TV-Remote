@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -79,6 +80,7 @@ private const val GONE_BY = 4
 private const val ARROW_STRENGTH = .75f
 
 @Composable
+@ReadOnlyComposable
 fun Status.word() =
     when (this) {
         Status.Connected -> null
@@ -155,11 +157,9 @@ fun TvRemote(
     val isConnected = tv == null || status == Status.Connected
     var isNameHeld by remember { mutableStateOf(false) }
     val held by heldPart(isNameHeld && tv != null)
+    val isCovered = open != null || isFirst || spots.isCard
     var hasUnderHead by remember { mutableStateOf(false) }
     val seek = seekLook(tv, tvColor, hasUnderHead, actions.onJump)
-
-    // What lies under something else cannot be touched, so a screen reader leaves it out.
-    fun Modifier.outOfReach(isCovered: Boolean) = if (isCovered || spots.isCard) clearAndSetSemantics {} else this
 
     CompositionLocalProvider(LocalTouch provides !(spots.isCard || isFirst)) {
         Box(Modifier.fillMaxSize().background(look.screen), Alignment.TopCenter) {
@@ -174,7 +174,7 @@ fun TvRemote(
                         },
                 ) {
                     val beside =
-                        Modifier.outOfReach(open != null || isFirst).graphicsLayer {
+                        Modifier.outOfReach(isCovered).graphicsLayer {
                             alpha = remoteLeft * leftOnCard(card())
                         }
                     RoundKey(
@@ -197,7 +197,7 @@ fun TvRemote(
                             card = card,
                             isFirst = isFirst,
                             first = { first.value },
-                            Modifier.outOfReach(open != null && !menuOpen)
+                            Modifier.outOfReach(open != null && !menuOpen || spots.isCard)
                                 .selectorPlace(card) { first.value }
                                 .graphicsLayer { alpha = selectorLeft },
                             onPressed = {
@@ -227,7 +227,7 @@ fun TvRemote(
                         actions,
                         spots,
                         card,
-                        Modifier.outOfReach(open != null || isFirst),
+                        isCovered,
                         seek,
                         tvColor,
                         { held },
@@ -239,6 +239,9 @@ fun TvRemote(
         }
     }
 }
+
+/** What lies under something else cannot be touched, so a screen reader leaves it out. */
+fun Modifier.outOfReach(isCovered: Boolean) = if (isCovered) clearAndSetSemantics {} else this
 
 /** How much is left of what a [card] does not have. */
 fun leftOnCard(card: Float) = (1 - card * GONE_BY).coerceAtLeast(0f)
@@ -294,9 +297,9 @@ private fun NameWithArrow(
         }
     }
 
-/** Breathes once when [tv] is turned on or off. */
+/** The size of the remote's parts, which breathe once when [tv] is turned on or off. */
 @Composable
-private fun breath(tv: Tv?, status: Status?): Modifier {
+private fun breath(tv: Tv?, status: Status?): () -> Float {
     val size = remember { Animatable(1f) }
     var before by remember(tv) { mutableStateOf(status) }
     LaunchedEffect(tv, status) {
@@ -308,10 +311,12 @@ private fun breath(tv: Tv?, status: Status?): Modifier {
             else -> size.snapTo(1f)
         }
     }
-    return Modifier.graphicsLayer {
-        scaleX = size.value
-        scaleY = size.value
-    }
+    return { size.value }
+}
+
+fun Modifier.breathing(breath: () -> Float) = graphicsLayer {
+    scaleX = breath()
+    scaleY = scaleX
 }
 
 @Composable
@@ -459,21 +464,22 @@ private fun moving(to: Dp, everythingElse: Any): State<Dp> =
  * The D-pad and the keys, where [RemoteLayout] has them. [circle] is the colour of the circle that goes round Select
  * while reconnecting. [breath] is what each part does when the TV is turned on or off. [voice] is null while the TV
  * does not listen. While the TV [hasField], the phone's keyboard and the [TypingBar] lie over the keys, and the D-pad
- * goes up to the middle of the room that they leave. [reach] is for everything but the [spots] and the favorites bar.
- * The title of what is playing goes away for the D-pad then. [held] is how far the name is on its way to the cards.
+ * goes up to the middle of the room that they leave. [isCovered] is for everything but the [spots] and the favorites
+ * bar. The title of what is playing goes away for the D-pad then. [held] is how far the name is on its way to the
+ * cards.
  */
 @Composable
 private fun Remote(
     tv: Tv?,
     greys: Greys,
     circle: Color?,
-    breath: Modifier,
+    breath: () -> Float,
     voice: Voice?,
     hasField: Boolean,
     actions: RemoteActions,
     spots: SpotLook,
     card: () -> Float,
-    reach: Modifier,
+    isCovered: Boolean,
     seek: SeekLook,
     color: TvColor,
     held: () -> Float,
@@ -490,6 +496,7 @@ private fun Remote(
         val barsAndKeyboard = WindowInsets.safeDrawing
         val eclipse = eclipse(voice)
         val size = layout.dialSize
+        val reach = Modifier.outOfReach(isCovered)
         val makesRoom = Modifier.graphicsLayer {
             val keyboardHeight = (barsAndKeyboard.getBottom(this) - bars.getBottom(this)).toDp()
             val room = height + Sizes.edge - keyboardHeight - Sizes.typing - Sizes.aroundTyping * 2
@@ -500,7 +507,7 @@ private fun Remote(
         }
         val dial = moving(layout.dial, rest)
         Box(reach.align(Alignment.TopCenter).top { dial.value }.then(makesRoom)) {
-            Dial(size, greys, circle, eclipse, breath, actions.onKey)
+            Dial(size, greys, circle, eclipse, Modifier.breathing(breath), actions.onKey)
         }
         val home = moving(layout.home, rest)
         Box(reach.top { home.value }.graphicsLayer { alpha = 1 - typing.value }) {
@@ -536,7 +543,7 @@ private fun Remote(
         val titleLeft = {
             if (layout.fitsVideo) (1 - typing.value) * (if (isOverDial) 1f else 1 - seek.cover) else 0f
         }
-        WhatIsPlaying(seek, color, title, layout.seekEnd, canPull, held, card, titleLeft, reach)
+        WhatIsPlaying(seek, color, title, layout.seekEnd, canPull, held, card, titleLeft, isCovered)
     }
 
 @Composable
@@ -544,14 +551,14 @@ private fun Keys(
     tv: Tv?,
     scale: Float,
     greys: Greys,
-    breath: Modifier,
+    breath: () -> Float,
     voice: Voice?,
     eclipse: Eclipse,
     actions: RemoteActions,
     hasLowKeys: Boolean,
 ) {
     @Composable
-    fun RowScope.place(weight: Float, height: Dp) = Modifier.weight(weight).height(height * scale).then(breath)
+    fun RowScope.place(weight: Float, height: Dp) = Modifier.weight(weight).height(height * scale).breathing(breath)
 
     @Composable
     fun IconKey(

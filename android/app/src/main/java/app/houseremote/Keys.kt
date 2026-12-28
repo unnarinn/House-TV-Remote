@@ -23,8 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.paint
 import androidx.compose.ui.geometry.CornerRadius
@@ -40,6 +39,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -120,17 +120,18 @@ private fun Modifier.spokenHold(onHold: () -> Unit) = semantics {
  * app is left. The phone vibrates as the finger lands, unless its owner has turned touch vibration off. [onFinger] is
  * told how far from the left it landed.
  */
+@Composable
 fun Modifier.touch(
     hold: Hold = Hold.No,
     onPressed: (Boolean) -> Unit = {},
     onFinger: (Float) -> Unit = {},
     onKey: (Press) -> Unit,
-): Modifier = composed {
-    if (!LocalTouch.current) return@composed this
+): Modifier {
+    if (!LocalTouch.current) return this
     val send by rememberUpdatedState(onKey)
     val pressed by rememberUpdatedState(onPressed)
     val vibration = LocalHapticFeedback.current
-    pointerInput(hold) {
+    return pointerInput(hold) {
         // What opens something makes the whole remote smaller while it is held, and moves away from the finger.
         val slack = if (hold == Hold.Open) size.height.toFloat() else Sizes.slack.toPx()
         awaitEachGesture {
@@ -248,24 +249,32 @@ fun Key(
                 scaleX = if (round) lerp(1f, PRESSED_ROUND, press.value) else 1f
                 scaleY = scaleX
             }
-            .drawBehind {
-                drawRect(lerp(color, pressedColor, tone.value))
-                if (light.alpha > 0f) {
-                    drawCircle(Brush.radialGradient(listOf(light, light.copy(alpha = 0f))), alpha = 1 - tone.value)
-                }
-                if (spread.value > 0f) {
-                    val from = Offset(finger, size.height / 2)
-                    val radius = max(finger, size.width - finger) / SOLID * spread.value
-                    val fading =
-                        Brush.radialGradient(SOLID to held, 1f to held.copy(alpha = 0f), center = from, radius = radius)
-                    drawCircle(fading, radius, from, alpha = if (spreads) 1f else spread.value)
-                }
+            .drawWithCache {
+                val glow = Brush.radialGradient(listOf(light, light.copy(alpha = 0f)))
+                val wide = size.width
+                val fading =
+                    Brush.radialGradient(
+                        SOLID to held,
+                        1f to held.copy(alpha = 0f),
+                        center = Offset.Zero,
+                        radius = wide,
+                    )
                 // Half of the line is outside and cut off.
-                drawOutline(
-                    shapeNow().createOutline(size, layoutDirection, this),
-                    line(),
-                    style = Stroke(2 * Sizes.line.toPx()),
-                )
+                val edge = Stroke(2 * Sizes.line.toPx())
+                onDrawBehind {
+                    drawRect(lerp(color, pressedColor, tone.value))
+                    if (light.alpha > 0f) drawCircle(glow, alpha = 1 - tone.value)
+                    if (spread.value > 0f) {
+                        val radius = max(finger, wide - finger) / SOLID * spread.value
+                        withTransform({
+                            translate(finger, size.height / 2)
+                            scale(radius / wide, radius / wide, Offset.Zero)
+                        }) {
+                            drawCircle(fading, wide, Offset.Zero, alpha = if (spreads) 1f else spread.value)
+                        }
+                    }
+                    drawOutline(shapeNow().createOutline(size, layoutDirection, this), line(), style = edge)
+                }
             }
             .then(if (hold == Hold.Open) Modifier.spokenHold { onKey(Press.Down) } else Modifier)
             .spoken(label, onKey)

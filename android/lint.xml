@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Every warning fails the build. What is left out here has its reason beside it. -->
+<lint>
+    <!-- These appear when somebody else publishes a new version, so they would fail a build that nobody changed. -->
+    <issue id="AndroidGradlePluginVersion" severity="informational" />
+    <issue id="GradleDependency" severity="informational" />
+    <issue id="NewerVersionAvailable" severity="informational" />
+    <issue id="OldTargetApi" severity="informational" />
+
+    <!-- About the order and defaults of parameters. Google recommends this for apps and does not require it. Not followed here:
+         most parts have one caller, which would get parameters that nobody uses. -->
+    <issue id="ComposeModifierMissing" severity="ignore" />
+    <issue id="ComposeModifierWithoutDefault" severity="ignore" />
+    <issue id="ComposeParameterOrder" severity="ignore" />
+
+    <!-- The colours, whether keys can be touched, and the icons of apps are needed almost everywhere. -->
+    <issue id="ComposeCompositionLocalUsage">
+        <option name="allowed-composition-locals" value="LocalLook,LocalTouch,LocalGooglePlay" />
+    </issue>
+
+    <!-- A part of BouncyCastle that this app does not use. It checks the key of each TV itself. -->
+    <issue id="TrustAllX509TrustManager">
+        <ignore regexp="bcpkix-jdk18on" />
+    </issue>
+
+    <!-- About Android 4.3 and older. This app needs Android 10. -->
+    <issue id="TrulyRandom" severity="ignore" />
+</lint>

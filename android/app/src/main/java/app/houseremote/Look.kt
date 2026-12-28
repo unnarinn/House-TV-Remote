@@ -5,6 +5,7 @@ import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
@@ -304,7 +305,7 @@ private val Light =
 
 val LocalLook = staticCompositionLocalOf<Look> { error("no look") }
 
-@Composable fun lookOfThePhone() = if (isSystemInDarkTheme()) Dark else Light
+@Composable @ReadOnlyComposable fun lookOfThePhone() = if (isSystemInDarkTheme()) Dark else Light
 
 private val Sans = FontFamily(listOf(500, 600).map(::sans))
 

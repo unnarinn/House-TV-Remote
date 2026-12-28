@@ -162,7 +162,7 @@ val LocalGooglePlay = staticCompositionLocalOf<GooglePlay> { error("no Google Pl
 fun AppIcon(
     id: String,
     size: Dp,
-    around: Modifier = Modifier,
+    modifier: Modifier = Modifier,
     strength: Float = 1f,
     instead: @Composable () -> Unit = {},
 ) {
@@ -179,11 +179,11 @@ fun AppIcon(
             Image(
                 shown,
                 contentDescription = null, // whoever shows it says the name
-                around.size(size).clip(RoundedCornerShape(Sizes.ICON_CORNER)),
+                modifier.size(size).clip(RoundedCornerShape(Sizes.ICON_CORNER)),
                 alpha = strength,
                 filterQuality = FilterQuality.Medium,
             )
         isMissing -> instead()
-        else -> Box(around.size(size))
+        else -> Box(modifier.size(size))
     }
 }

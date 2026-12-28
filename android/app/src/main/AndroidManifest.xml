@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -11,21 +12,24 @@
         android:name="android.hardware.microphone"
         android:required="false" />
 
+    <!-- The paired TVs and the phone's key are in the folder that Android never copies to a backup or a new phone. -->
     <application
         android:name=".App"
         android:allowBackup="false"
         android:icon="@mipmap/logo"
         android:label="@string/app_name"
-        android:theme="@style/App">
+        android:theme="@style/App"
+        tools:ignore="DataExtractionRules">
         <!-- Compose follows these itself. The keyboard goes away for a moment as they change, and a screen that was built
-             anew could not tell that from somebody putting it away. -->
+             anew could not tell that from somebody putting it away. The remote is made for a phone that is held upright. -->
         <activity
             android:name=".MainActivity"
             android:configChanges="uiMode|orientation|screenSize|smallestScreenSize|screenLayout"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize"
+            tools:ignore="DiscouragedApi,LockedOrientationActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
