@@ -49,7 +49,8 @@ sealed interface Rest {
 
 /**
  * Which TV is in the user's hand, starting with [first]. A key for another TV that opens something there flips to that
- * TV, and back when that TV shows again what it showed before. [onLast] is called when [last] has changed.
+ * TV, and back when that TV shows again what it showed before. Picture settings do not flip back, because a TV may name
+ * what it showed before while they are still open. [onLast] is called when [last] has changed.
  */
 class Hand(first: Tv?, private val onLast: () -> Unit) {
 
@@ -115,8 +116,12 @@ class Hand(first: Tv?, private val onLast: () -> Unit) {
             return null
         }
         if (press == Press.Up) return null // it opened when the finger landed or had been down for long enough
-        opensMore()
-        flipTo(tv)
+        if (goal == Goal.PictureSettings) {
+            choose(tv)
+        } else {
+            opensMore()
+            flipTo(tv)
+        }
         return Rest.Open(tv, goal)
     }
 

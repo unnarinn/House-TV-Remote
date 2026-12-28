@@ -93,9 +93,11 @@ class HandTest {
         assertEquals(emptyList<Any>(), shieldLink.sent + googleLink.sent)
     }
 
+    /** A TCL names its settings for half a second, and shows the menu for as long as it is used. */
     @Test
-    fun `the picture settings of another TV flip to it, and are not sent as a key`() = test {
+    fun `picture settings flip to their TV for good, and are not sent as a key`() = test {
         assertEquals(Rest.Open(google, Goal.PictureSettings), touch(Code.PICTURE_SETTINGS))
+        googleShows(SHIELD_PICTURE, "com.android.tv.settings", SHIELD_PICTURE)
         assertSame(google, hand.tv.value)
         assertEquals(emptyList<Any>(), shieldLink.sent + googleLink.sent)
     }
