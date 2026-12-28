@@ -521,8 +521,18 @@ private fun Remote(
         if (tv != null)
             Box(Modifier.matchParentSize().graphicsLayer { alpha = 1 - typing.value }) {
                 val upper = moving(layout.upperSpots, rest)
+                val upperOnCard = moving(layout.upperOnCard, rest)
                 val lower = moving(layout.lowerSpots, rest)
-                Spots(tv, layout.spotSize, upper, lower, greys, spots, card, breath)
+                Spots(
+                    tv,
+                    layout.spotSize,
+                    { lerp(upper.value, upperOnCard.value, card()) },
+                    { lower.value },
+                    greys,
+                    spots,
+                    card,
+                    breath,
+                )
                 // On a card the empty spots can be seen, so the bar leaves room for them there.
                 val onCard = moving(layout.bar, rest)
                 val onRemote = moving(if (isAlone) layout.barAlone else layout.bar, rest)

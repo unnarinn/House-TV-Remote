@@ -413,7 +413,7 @@ object Sizes {
     val lowIcon = 31.dp
     val pressedCorner = 26.dp
 
-    /** The least room above and below the D-pad, together. */
+    /** The least room above and below the D-pad, together. A favorites bar above it can take a little of that. */
     val aroundDial = 64.dp
 
     val leastDial = 40.dp
@@ -522,8 +522,7 @@ object Sizes {
     val videoFades = 36.dp
     val underVideo = 4.dp
 
-    /** How far the spots and the favorites bar stand from the row next to them, and the least on a low screen. */
-    val fromRow = 25.dp
+    /** The least that the spots and the favorites bar stand from what is next to them. */
     val leastFromRow = 4.dp
     val spotRing = 2.6.dp
     val spotDash = 5.6.dp
