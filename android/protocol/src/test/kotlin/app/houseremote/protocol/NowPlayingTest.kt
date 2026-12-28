@@ -31,6 +31,9 @@ import org.junit.Test
 private const val PING_MS = 100L
 private const val WORKED_MS = 100L
 
+/** Only how long a failure takes. The first connection can take seconds while the PC builds the app too. */
+private const val PATIENCE_MS = 20_000L
+
 /** The Google Cast service of a TV with one app on its screen, or none. */
 private class FakeCast : AutoCloseable {
 
@@ -158,8 +161,9 @@ class NowPlayingTest {
         state: String = "PLAYING",
         media: String = """{"streamType":"BUFFERED","metadata":{"title":"A video"},"duration":750.541}""",
         seconds: String = "74.548",
+        rate: Int = 1,
     ) =
-        """[{"mediaSessionId":$id,"playerState":"$state","playbackRate":1,"currentTime":$seconds,""" +
+        """[{"mediaSessionId":$id,"playerState":"$state","playbackRate":$rate,"currentTime":$seconds,""" +
             """"supportedMediaCommands":207,"activeTrackIds":[],"media":$media}]"""
 
     private val video = Video("app-1", 1, "A video", 750_541)
@@ -176,12 +180,12 @@ class NowPlayingTest {
 
     private suspend fun shows(what: Playing?) =
         try {
-            withTimeout(3_000) { nowPlaying.playing.first { it == what } }
+            withTimeout(PATIENCE_MS) { nowPlaying.playing.first { it == what } }
         } catch (_: TimeoutCancellationException) {
             assertEquals(what, nowPlaying.playing.value)
         }
 
-    private suspend fun until(what: () -> Boolean) = withTimeout(3_000) { while (!what()) delay(5) }
+    private suspend fun until(what: () -> Boolean) = withTimeout(PATIENCE_MS) { while (!what()) delay(5) }
 
     @Test
     fun `a video is told from its start to the end of the app`() = following {
@@ -215,7 +219,7 @@ class NowPlayingTest {
         tv.tellVideos("app-2", """"nothing"""")
         tv.say("app-2", "media", "{")
         tv.tellVideos("app-2", video(seconds = "6"))
-        withTimeout(3_000) {
+        withTimeout(PATIENCE_MS) {
             assertEquals(6_000L, nowPlaying.playing.first { it?.position != 5_000L }?.position)
         }
     }
@@ -295,12 +299,42 @@ class NowPlayingTest {
     }
 
     @Test
+    fun `a paused video stands where it was dropped, although the TV counts on from where the pause began`() =
+        following {
+            // Stremio keeps its speed during a pause, and tells of a jump only when it plays again.
+            suspend fun hears(seconds: String, rate: Int = 1): Long? {
+                val answers = tv.heard.count { "PONG" in it.second }
+                tv.tellVideos("app-1", video(state = "PAUSED", seconds = seconds, rate = rate))
+                tv.say("receiver-0", "heartbeat", """{"type":"PING"}""")
+                until { tv.heard.count { "PONG" in it.second } > answers }
+                return nowPlaying.playing.value?.position
+            }
+            val paused = playing.copy(position = 80_000, speed = 0.0, isPaused = true)
+            tv.show("app-1", video())
+            shows(playing)
+            assertEquals(80_000L, hears("80"))
+            assertEquals(80_000L, hears("85"))
+            nowPlaying.jump(video, 100_500)
+            assertEquals(100_500L, hears("90"))
+            // The TV refuses the next one.
+            nowPlaying.jump(video, 300_000)
+            tv.videos = video(state = "PAUSED", seconds = "95")
+            tv.say("app-1", "media", """{"type":"INVALID_PLAYER_STATE","requestId":4}""")
+            shows(paused.copy(position = 100_500))
+            tv.tellVideos("app-1", video(seconds = "101"))
+            shows(playing.copy(position = 101_000))
+            // YouTube has no speed during a pause, and is right all the time.
+            assertEquals(102_000L, hears("102", rate = 0))
+            assertEquals(30_000L, hears("30", rate = 0))
+        }
+
+    @Test
     fun `a message that comes in parts is whole again, also with a ping between them`() {
         clock = realClock
         tv.stutters = true
         following {
             tv.show("app-1", video())
-            withTimeout(3_000) { nowPlaying.playing.first { it?.video == video } }
+            withTimeout(PATIENCE_MS) { nowPlaying.playing.first { it?.video == video } }
         }
         assertTrue(tv.heard.any { "PING" in it.second })
     }
@@ -310,7 +344,7 @@ class NowPlayingTest {
         clock = realClock
         following {
             tv.show("app-1", video())
-            withTimeout(3_000) { nowPlaying.playing.first { it != null } }
+            withTimeout(PATIENCE_MS) { nowPlaying.playing.first { it != null } }
             val seen = CopyOnWriteArrayList<Playing?>()
             val watching = launch(Dispatchers.IO) { nowPlaying.playing.collect(seen::add) }
             delay(PING_MS * 6)
@@ -351,12 +385,12 @@ class NowPlayingTest {
         clock = realClock
         following {
             tv.show("app-1", video())
-            withTimeout(3_000) { nowPlaying.playing.first { it != null } }
+            withTimeout(PATIENCE_MS) { nowPlaying.playing.first { it != null } }
             delay(WORKED_MS * 2)
             tv.silent = true
-            withTimeout(3_000) { nowPlaying.playing.first { it == null } }
+            withTimeout(PATIENCE_MS) { nowPlaying.playing.first { it == null } }
             tv.silent = false
-            withTimeout(3_000) { nowPlaying.playing.first { it != null } }
+            withTimeout(PATIENCE_MS) { nowPlaying.playing.first { it != null } }
         }
     }
 

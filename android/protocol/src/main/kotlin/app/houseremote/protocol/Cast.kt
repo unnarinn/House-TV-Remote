@@ -68,8 +68,9 @@ class Cast(private val socket: Socket, private val pingMs: Long = PING_MS, priva
     private lateinit var source: BufferedSource
     private var request = 0
 
-    /** The number of the last jump. */
-    @Volatile private var jump = 0
+    /** The number of the last jump, and where the video was before it, in seconds. */
+    private var jump = 0
+    private var beforeJump = 0.0
 
     /** The app that plays something. */
     private var app: String? = null
@@ -115,12 +116,16 @@ class Cast(private val socket: Socket, private val pingMs: Long = PING_MS, priva
     /** Goes to this [position] in the [video], which stays paused if it is. The TV refuses it for one that is gone. */
     @Synchronized
     fun jump(video: Video, position: Long) {
+        val seconds = position / 1000.0
         jump = request + 1
-        ask(video.app, MEDIA, "SEEK", video.session, position / 1000.0)
+        this.video = this.video?.also { beforeJump = it.seconds }?.copy(seconds = seconds)
+        ask(video.app, MEDIA, "SEEK", video.session, seconds)
     }
 
     override fun close() = socket.close()
 
+    /** A jump comes from another thread, and changes [video] too. */
+    @Synchronized
     private fun take(message: CastMessage, onPlaying: (Playing?) -> Unit) {
         when (message.namespace) {
             HEARTBEAT -> if (message.read<Request>()?.type == "PING") send(message.from, HEARTBEAT, Request("PONG"))
@@ -141,11 +146,14 @@ class Cast(private val socket: Socket, private val pingMs: Long = PING_MS, priva
                 if (message.from != app) return // it was closed meanwhile
                 val answer = message.read<MediaMessage>() ?: return
                 // A jump that was refused leaves the video where it was.
-                if (answer.type != "MEDIA_STATUS" && answer.number == jump) ask(message.from, MEDIA, "GET_STATUS")
+                if (answer.type != "MEDIA_STATUS" && answer.number == jump) {
+                    video = video?.copy(seconds = beforeJump)
+                    ask(message.from, MEDIA, "GET_STATUS")
+                }
                 val status = answer.takeIf { it.type == "MEDIA_STATUS" }?.status ?: return
-                val before = video
                 val new = status.firstOrNull()
-                video = if (new?.id == before?.id) new?.copy(media = new.media ?: before?.media) else new
+                val before = video
+                video = if (new != null && new.id == before?.id) new.after(before) else new
                 onPlaying(video?.toPlaying(message.from, now()))
             }
             CONNECTION ->
@@ -233,6 +241,19 @@ private data class MediaStatus(
     @SerialName("supportedMediaCommands") val commands: Long = 0,
     val media: Media? = null,
 ) {
+    private val isPaused
+        get() = state == "PAUSED"
+
+    /**
+     * With what the TV leaves out, or has wrong, taken from what it said [before] about the same video. It counts on
+     * during the pause of an app that keeps its speed then, and such an app does not say that it has jumped.
+     */
+    fun after(before: MediaStatus) =
+        copy(
+            media = media ?: before.media,
+            seconds = if (isPaused && before.isPaused && playbackRate != 0.0) before.seconds else seconds,
+        )
+
     /** Null while there is only a player with nothing in it. While it loads, the video stands still. */
     fun toPlaying(app: String, now: Long): Playing? {
         if (state == "IDLE" || state.isEmpty()) return null
@@ -242,7 +263,7 @@ private data class MediaStatus(
             position = (seconds * 1000).toLong(),
             since = now,
             speed = if (state == "PLAYING") playbackRate else 0.0,
-            isPaused = state == "PAUSED",
+            isPaused = isPaused,
             canJump = commands and JUMP != 0L,
         )
     }
