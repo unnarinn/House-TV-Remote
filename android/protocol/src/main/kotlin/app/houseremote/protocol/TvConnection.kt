@@ -75,8 +75,8 @@ class VolumeStep(val louder: Boolean)
  *
  * [now] has to keep counting while the phone sleeps. [onApp] is told the package name of the app on the TV's screen
  * when the TV becomes the selected one, and of each new app while it is. [onRefused] is told the package name of an app
- * that did not take its link, which for [openAppByHouseTvApps] is [HOUSE_TV_APPS]. [open] returns a link that is ready
- * for keys.
+ * that did not take its link, which for [openAppByHouseTvApps] and [openPictureSettings] is [HOUSE_TV_APPS]. [open]
+ * returns a link that is ready for keys.
  */
 class TvConnection(
     private val scope: CoroutineScope,
@@ -335,6 +335,9 @@ class TvConnection(
     /** Has House TV Apps open the app with the package name [id], which may be any app on the TV. */
     fun openAppByHouseTvApps(id: String) = openBy(OpenLink(OPEN_APP_LINK + id))
 
+    /** Has House TV Apps open the settings of the TV for its picture. */
+    fun openPictureSettings() = openBy(OpenLink(PICTURE_SETTINGS_LINK))
+
     /** Opens the page of House TV Apps in the Play Store of the TV. */
     fun openHouseTvAppsPage() = openBy(houseTvAppsPage, KEEP_PAGE_MS)
 
@@ -391,7 +394,7 @@ class TvConnection(
         val question = questions.find { it.link == what.link }
         when {
             question != null -> question.end.complete(Listing.Missing)
-            what.link.startsWith(OPEN_APP_LINK) -> onRefused(HOUSE_TV_APPS)
+            what.link.startsWith(OPEN_APP_LINK) || what.link == PICTURE_SETTINGS_LINK -> onRefused(HOUSE_TV_APPS)
             what.handler in appLinks -> onRefused(what.handler)
         }
     }

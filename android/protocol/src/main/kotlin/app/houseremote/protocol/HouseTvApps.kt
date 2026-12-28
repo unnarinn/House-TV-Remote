@@ -32,6 +32,9 @@ internal val houseTvAppsPage =
 /** Before the package name of an app, this is the link with which House TV Apps opens that app. */
 internal const val OPEN_APP_LINK = "housetvapps://open/"
 
+/** With this link, House TV Apps opens the TV's settings for the picture, such as its brightness. */
+internal const val PICTURE_SETTINGS_LINK = "housetvapps://settings/picture"
+
 private const val KEY_BYTES = 32
 private const val NONCE_BYTES = 12
 private const val TAG_BITS = 128

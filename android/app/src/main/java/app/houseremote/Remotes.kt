@@ -146,8 +146,8 @@ sealed interface Panel {
     }
 
     /**
-     * Asks whether to add House TV Apps to [tv]: over the list in [from], or over the remote when an app was [touched]
-     * there that does not open without it. That can be the remote of another TV.
+     * Asks whether to add House TV Apps to [tv]: over the list in [from], or over the remote when something was
+     * [touched] there that does not open without it. That can be the remote of another TV.
      */
     data class AddHouseTvApps(val tv: Tv, val from: Apps? = null, val touched: Tv = tv) : Panel
 
@@ -557,7 +557,7 @@ class Remotes(private val context: Context) {
     /** A [touch] of [spot] on [tv]'s remote. */
     fun touch(tv: Tv, spot: Spot, touch: Press) {
         when (val rest = hand.touch(spot, tvList.value, touch)) {
-            is Rest.Open -> open(rest.id, rest.tv, touched = tv)
+            is Rest.Open -> open(rest.goal, rest.tv, touched = tv)
             is Rest.Reach ->
                 scope.launch(Dispatchers.Main) {
                     val isBack = rest.tv.comesBack()
@@ -572,14 +572,14 @@ class Remotes(private val context: Context) {
         }
     }
 
-    private fun open(id: String, tv: Tv, touched: Tv) {
+    private fun open(goal: Goal, tv: Tv, touched: Tv) {
         pairing?.cancel()
         pairing =
             scope.launch(Dispatchers.IO) {
                 val known = saved.apps(tv.saved)
                 val isShield = if (known != null) known.pass != null else tv.isShield() ?: return@launch
-                if (isShield) start(id, Panel.Apps(tv, known?.apps.orEmpty(), known?.pass))
-                else googleTvApps.open(id, tv, hasList = known != null, touched)
+                if (isShield) start(goal.onShield, Panel.Apps(tv, known?.apps.orEmpty(), known?.pass))
+                else googleTvApps.open(goal, tv, hasList = known != null, touched)
             }
     }
 
@@ -706,7 +706,7 @@ class Remotes(private val context: Context) {
         pairing =
             scope.launch(Dispatchers.IO) {
                 if (panel.isShield) start(app.id, panel)
-                else googleTvApps.open(app.id, panel.tv, hasList = !panel.onlyKnown)
+                else googleTvApps.open(Goal.App(app.id), panel.tv, hasList = !panel.onlyKnown)
             }
     }
 

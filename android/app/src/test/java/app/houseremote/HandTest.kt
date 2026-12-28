@@ -84,7 +84,7 @@ class HandTest {
         val app = TvApp(NETFLIX, "Netflix")
         val spot = Spot(OwnKey("shield", Code.MUTE), long = OwnKey("google", Code.APP, app))
         val opened = listOf(Press.Down, Press.Up).map { hand.touch(spot, listOf(shield, google), it) }
-        assertEquals(listOf(Rest.Open(google, NETFLIX), null), opened)
+        assertEquals(listOf(Rest.Open(google, Goal.App(NETFLIX)), null), opened)
         assertSame(google, hand.tv.value)
         googleShows(SHIELD_PICTURE, NETFLIX)
         assertSame(google, hand.tv.value)
@@ -93,12 +93,21 @@ class HandTest {
         assertEquals(emptyList<Any>(), shieldLink.sent + googleLink.sent)
     }
 
+    /** A TCL names its settings for half a second, and shows the menu for as long as it is used. */
+    @Test
+    fun `picture settings flip to their TV for good, and are not sent as a key`() = test {
+        assertEquals(Rest.Open(google, Goal.PictureSettings), touch(Code.PICTURE_SETTINGS))
+        googleShows(SHIELD_PICTURE, "com.android.tv.settings", SHIELD_PICTURE)
+        assertSame(google, hand.tv.value)
+        assertEquals(emptyList<Any>(), shieldLink.sent + googleLink.sent)
+    }
+
     @Test
     fun `the settings of a Shield open as an app, once for a tap and once when held`() = test {
         val spot = Spot(OwnKey("shield", Code.SETTINGS))
         val opened = listOf(Press.Tap, Press.Down, Press.Up).map { hand.touch(spot, listOf(shield, google), it) }
         runCurrent()
-        val settings = Rest.Open(shield, "com.android.tv.settings")
+        val settings = Rest.Open(shield, Goal.App("com.android.tv.settings"))
         assertEquals(listOf(settings, settings, null), opened)
         assertEquals(emptyList<Any>(), shieldLink.sent)
     }
@@ -114,6 +123,7 @@ class HandTest {
             Rest.Reach(google, Press.Tap),
             hand.touch(spot, listOf(shield, google), press),
         )
+        assertEquals(Rest.Reach(google, Press.Tap), touch(Code.PICTURE_SETTINGS))
         assertEquals(Rest.Reach(google, Press.Down), touch(Code.HOME, Press.Down))
         assertEquals(null, touch(Code.HOME, Press.Up))
         assertEquals(null, touch(Code.MUTE))

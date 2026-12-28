@@ -19,8 +19,8 @@ private const val REFUSED_WITHIN_MS = 5_000L
 private const val PLAY_STORE = "com.android.vending"
 
 /**
- * The apps of every TV that is not a Shield. House TV Apps on the TV lists them and opens any of them. Without it there
- * are only the [known] ones, which open by a link of their own.
+ * The apps of every TV that is not a Shield. House TV Apps on the TV lists them and opens any of them, and the TV's
+ * picture settings too. Without it there are only the [known] apps, which open by a link of their own.
  *
  * What a TV has listed is kept with [save], which forgets it when that is null, and is there again from [load]. [panel]
  * is what is open over the remote. Nothing opens there by itself unless the app [isVisible]. [scope] is for work that
@@ -37,10 +37,10 @@ class GoogleTvApps(
     private val save: (Tv, List<ListedApp>?) -> Unit,
 ) {
     /**
-     * The app [id] was to be opened on [tv] by a link to the app [by]. [touched] is the TV on whose remote that was
-     * asked for.
+     * The [goal] was to be opened on [tv] by a link to the app [by]. [touched] is the TV on whose remote that was asked
+     * for.
      */
-    private class Opening(val tv: Tv, val id: String, val by: String, val touched: Tv, val at: Long)
+    private class Opening(val tv: Tv, val goal: Goal, val by: String, val touched: Tv, val at: Long)
 
     @Volatile private var newest: Opening? = null
 
@@ -71,19 +71,24 @@ class GoogleTvApps(
         if (ask(tv).await() == Listing.NoAnswer && isVisible()) onList(tv) { copy(failed = true) }
     }
 
-    /** Opens the app with the package name [id] on [tv], which was touched on the remote of [touched]. */
-    fun open(id: String, tv: Tv, hasList: Boolean, touched: Tv = tv) {
-        if (hasList) {
-            newest = Opening(tv, id, HOUSE_TV_APPS, touched, now())
-            tv.connection.openAppByHouseTvApps(id)
-        } else openByLink(id, tv, touched)
+    /**
+     * Opens the [goal] on [tv], which was touched on the remote of [touched]. A TV that has not given its list may have
+     * House TV Apps all the same, and nothing else opens the picture settings, so those are tried there too.
+     */
+    fun open(goal: Goal, tv: Tv, hasList: Boolean, touched: Tv = tv) {
+        if (goal is Goal.App && !hasList) return openByLink(goal, tv, touched)
+        newest = Opening(tv, goal, HOUSE_TV_APPS, touched, now())
+        when (goal) {
+            is Goal.App -> tv.connection.openAppByHouseTvApps(goal.id)
+            Goal.PictureSettings -> tv.connection.openPictureSettings()
+        }
     }
 
-    /** By its own link. An app that has none needs House TV Apps. */
-    private fun openByLink(id: String, tv: Tv, touched: Tv) {
-        if (id !in appLinks) return askToAdd(tv, touched)
-        newest = Opening(tv, id, id, touched, now())
-        tv.connection.openApp(id)
+    /** By its own link. An app that has none needs House TV Apps, and so do the picture settings. */
+    private fun openByLink(goal: Goal, tv: Tv, touched: Tv) {
+        if (goal !is Goal.App || goal.id !in appLinks) return askToAdd(tv, touched)
+        newest = Opening(tv, goal, goal.id, touched, now())
+        tv.connection.openApp(goal.id)
     }
 
     /**
@@ -95,7 +100,7 @@ class GoogleTvApps(
         val opening = newest?.takeIf { it.tv === tv && it.by == id && now() - it.at < REFUSED_WITHIN_MS } ?: return
         newest = null
         if (!isStillThere(tv)) return
-        if (isGone) openByLink(opening.id, tv, opening.touched) else askToAdd(tv, opening.touched)
+        if (isGone) openByLink(opening.goal, tv, opening.touched) else askToAdd(tv, opening.touched)
     }
 
     private fun askToAdd(tv: Tv, touched: Tv) = openOver(tv, Panel.AddHouseTvApps(tv, touched = touched))

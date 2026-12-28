@@ -36,8 +36,9 @@ class OwnKeysTest {
     }
 
     @Test
-    fun `an app and Keyboard wait for the finger to lift, and volume does not`() {
+    fun `an app, picture settings and Keyboard wait for the finger to lift, and volume does not`() {
         assertEquals(Hold.No, Spot(netflix).hold)
+        assertEquals(Hold.No, Spot(OwnKey("tv", Code.PICTURE_SETTINGS)).hold)
         assertEquals(Hold.No, keyboard.hold)
         assertEquals(Hold.Repeat, Spot(OwnKey("tv", Code.LOUDER)).hold)
         assertEquals(Hold.Repeat, Spot(OwnKey("tv", Code.QUIETER)).hold)
@@ -103,7 +104,8 @@ class OwnKeysTest {
 
     /** A code that is missing or there twice would be hard to see among so many. */
     @Test
-    fun `every key of the remote standard is offered once`() {
-        assertEquals((0..304).toList(), KeyGroups.flatMap { group -> group.keys.map { it.code } }.sorted())
+    fun `every key of the remote standard is offered once, and so are picture settings`() {
+        val offered = KeyGroups.flatMap { group -> group.keys.map { it.code } }
+        assertEquals(listOf(Code.PICTURE_SETTINGS) + (0..304), offered.sorted())
     }
 }

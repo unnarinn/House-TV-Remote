@@ -512,6 +512,7 @@ class TvConnectionTest {
     }
 
     private val opensApp = OpenLink("housetvapps://open/app")
+    private val opensPictureSettings = OpenLink("housetvapps://settings/picture")
     private val opensYouTube = OpenLink("https://www.youtube.com", "com.google.android.youtube.tv", true)
     private val opensPage =
         OpenLink("https://play.google.com/store/apps/details?id=app.houseremote.tvapps", "com.android.vending")
@@ -524,15 +525,17 @@ class TvConnectionTest {
         tv.openApp("com.google.android.youtube.tv")
         tv.openApp("app")
         tv.openAppByHouseTvApps("app")
+        tv.openPictureSettings()
         runCurrent()
-        assertEquals(listOf(opensYouTube, opensApp), link.opened)
-        for (one in listOf(opensYouTube, opensApp, opensPage)) link.tv.refused(one)
+        assertEquals(listOf(opensYouTube, opensApp, opensPictureSettings), link.opened)
+        for (one in listOf(opensYouTube, opensApp, opensPictureSettings, opensPage)) link.tv.refused(one)
         link.tv.closed()
         runCurrent()
         val next = ready()
         link.tv.refused(opensYouTube)
         runCurrent()
-        assertEquals(listOf("com.google.android.youtube.tv", "app.houseremote.tvapps"), refused)
+        val houseTvApps = "app.houseremote.tvapps"
+        assertEquals(listOf("com.google.android.youtube.tv", houseTvApps, houseTvApps), refused)
         assertEquals(emptyList<Any>(), next.opened)
     }
 
