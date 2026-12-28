@@ -10,4 +10,5 @@ message ListedApp {
   string id = 1;  // its package name
   string name = 2;  // in the language of the TV
   bytes icon = 3;  // a square WebP picture of at most 192 x 192. Empty when the app has none
+  bool is_home_screen = 4;  // it can be the TV's home screen itself, as other launchers can
 }
