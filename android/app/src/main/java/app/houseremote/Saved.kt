@@ -29,8 +29,12 @@ data class SavedTv(
     fun looksLike(tv: FoundTv) = tv.isSame(name, id)
 }
 
-/** The [apps] that a TV had last, and the [pass] to ask for them again, which only a Shield has. */
-class SavedApps(val pass: ShieldPass?, val apps: List<TvApp>)
+/**
+ * The [apps] that a TV had last, and the [pass] to ask for them again, which only a Shield has. [homeScreens] has the
+ * package names of those that can be the TV's home screen. It is null when the TV has not said that: a Shield never
+ * does, and version 0.2 did not keep it.
+ */
+class SavedApps(val pass: ShieldPass?, val apps: List<TvApp>, val homeScreens: Set<String>? = null)
 
 data class SavedTvs(val tvs: List<SavedTv>, val current: String?)
 
@@ -132,7 +136,8 @@ fun savedApps(text: String): SavedApps {
     val pass =
         if (json.has("shield")) ShieldPass(Identity.load(bytes("key"), bytes("certificate")), json.getString("shield"))
         else null
-    return SavedApps(pass, json.getJSONArray("apps").objects().map { it.toApp() })
+    val homeScreens = json.optJSONArray("homeScreens")?.let { ids -> List(ids.length(), ids::getString).toSet() }
+    return SavedApps(pass, json.getJSONArray("apps").objects().map { it.toApp() }, homeScreens)
 }
 
 fun SavedApps.toJson(): String {
@@ -142,6 +147,7 @@ fun SavedApps.toJson(): String {
             .put("key", Base64.getEncoder().encodeToString(pass.identity.keyBytes))
             .put("certificate", Base64.getEncoder().encodeToString(pass.identity.certificateBytes))
             .put("shield", pass.shieldKey)
+    if (homeScreens != null) json.put("homeScreens", JSONArray(homeScreens))
     return json.put("apps", JSONArray(apps.map { it.toJson() })).toString()
 }
 

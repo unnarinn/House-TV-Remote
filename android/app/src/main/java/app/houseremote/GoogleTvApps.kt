@@ -33,7 +33,7 @@ class GoogleTvApps(
     private val panel: MutableStateFlow<Panel?>,
     private val isVisible: () -> Boolean,
     private val known: () -> List<TvApp>,
-    private val load: (Tv) -> List<TvApp>?,
+    private val load: (Tv) -> SavedApps?,
     private val save: (Tv, List<ListedApp>?) -> Unit,
 ) {
     /**
@@ -54,15 +54,20 @@ class GoogleTvApps(
     private val wanted = ConcurrentHashMap.newKeySet<Tv>()
 
     /**
-     * Shows the apps of the TV of [empty], which has none yet: those in its [list] from last time, or the known ones.
-     * What has changed is put in when the TV answers. It is not asked while one of these apps is on its screen, because
-     * that pauses what is playing. The Play Store is where they come from, so it does not count.
+     * Shows the apps of the TV of [empty], which has none yet: those that it had [last], or the known ones. What has
+     * changed is put in when the TV answers. It is not asked while one of these apps is on its screen, because that
+     * pauses what is playing. The Play Store is where they come from, and the TV's home screen may be one of them, so
+     * those do not count. A TV that has not said which can be its home screen is asked in any case.
      */
-    suspend fun show(empty: Panel.Apps, list: List<TvApp>?) {
+    suspend fun show(empty: Panel.Apps, last: SavedApps?) {
         val tv = empty.tv
-        panel.value = empty.copy(apps = list ?: known(), onlyKnown = list == null)
-        val isInUse = list != null && shown[tv].let { app -> app != PLAY_STORE && list.any { it.id == app } }
-        if (isInUse || list == null && tv !in wanted) return
+        panel.value = empty.copy(apps = last?.apps ?: known(), onlyKnown = last == null)
+        val isInUse =
+            last?.homeScreens != null &&
+                shown[tv].let { app ->
+                    app != PLAY_STORE && app !in last.homeScreens && last.apps.any { it.id == app }
+                }
+        if (isInUse || last == null && tv !in wanted) return
         if (ask(tv).await() == Listing.NoAnswer && isVisible()) onList(tv) { copy(failed = true) }
     }
 
@@ -174,3 +179,7 @@ class GoogleTvApps(
 
 /** An app that has two places on the TV's home screen is here once. */
 fun List<ListedApp>.named() = distinctBy { it.id }.map { TvApp(it.id, it.name) }
+
+/** What is kept of a list until the next one. */
+fun List<ListedApp>.toSave() =
+    SavedApps(pass = null, named(), homeScreens = filter { it.is_home_screen }.map { it.id }.toSet())
