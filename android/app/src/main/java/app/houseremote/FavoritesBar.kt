@@ -152,7 +152,7 @@ private fun BarWords(text: String, style: TextStyle, color: Color) =
         style.copy(color = color, textAlign = TextAlign.Center),
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
-        autoSize = remember(style) { WholeWords(style.fontSize, Sizes.leastBarName) },
+        autoSize = remember(style) { WholeWords(style.fontSize, Sizes.leastWords) },
     )
 
 /** The biggest size from [most] down to [least] at which the text fits and no word is cut in two. */

@@ -21,6 +21,9 @@
     <string name="apps">Apps</string>
     <!-- Read aloud, such as "Volume 4 of 15". -->
     <string name="volume">Volume %1$d of %2$d</string>
+    <!-- Read aloud for the line that shows where a video is, such as "Position, 12:04 of 42:10". -->
+    <string name="position">Position</string>
+    <string name="position_of">%1$s of %2$s</string>
     <!-- On the volume bar of a TV that does not know how loud it is: the last step. -->
     <string name="louder">+</string>
     <string name="quieter">−</string>

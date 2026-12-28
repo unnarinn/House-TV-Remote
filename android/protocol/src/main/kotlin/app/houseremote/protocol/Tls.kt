@@ -81,7 +81,7 @@ class NotPairedException(cause: Throwable) : Exception("the TV does not know thi
 /**
  * Trusts exactly one key: the one saved at pairing. TVs sign their own certificates, so no authority can vouch for
  * them. While pairing there is no saved key yet. A TV then proves itself with the code on its screen. NVIDIA's service
- * cannot, so there the first key that answers is trusted.
+ * cannot, so there the first key that answers is trusted. Google Cast has a new key every day or two, so any will do.
  */
 private class OneKeyTrust(private val expected: String?) : X509TrustManager {
     override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
