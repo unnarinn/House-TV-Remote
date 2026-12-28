@@ -47,6 +47,7 @@ class OwnKeysTest {
         Tv(
             SavedTv(key, key, "", null, 0, spots = spots.toList()),
             TvConnection(backgroundScope, { 0 }) { error("") },
+            neverAsked(),
             "",
         )
 

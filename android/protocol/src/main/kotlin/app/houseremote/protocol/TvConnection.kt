@@ -156,6 +156,17 @@ class TvConnection(
     /** Such as "SHIELD Android TV". Null until the TV has been connected. */
     val model: StateFlow<String?> = ownModel.asStateFlow()
 
+    private val appOnScreen = MutableStateFlow<String?>(null)
+
+    /** The last app that the TV named over this link. It names one only when that has changed. */
+    private var namedApp: String? = null
+
+    /**
+     * The package name of the app on the TV's screen. Null until the TV has named it, which only the selected one does,
+     * and while the TV is not heard, because it may be another one by then.
+     */
+    val onScreen: StateFlow<String?> = appOnScreen.asStateFlow()
+
     private var phase = Phase.Idle
     private var online = false
     private var selected = false
@@ -258,6 +269,8 @@ class TvConnection(
         link?.setTyping(on)
         if (phase == Phase.Ready) alive()
         if (on) return@post hurry()
+        namedApp = null
+        publish()
         fieldClosed()
         // The finger's release will go to the other TV, so this one is told now.
         if (phase == Phase.Ready) release()
@@ -666,6 +679,7 @@ class TvConnection(
         awaitsAnswer = false
         if (ownModel.value == null) log("is a ${fresh.model}")
         ownModel.value = fresh.model
+        namedApp = null
         dead.stop()
         enter(Phase.Ready)
         fresh.listen(
@@ -684,7 +698,12 @@ class TvConnection(
                     if (isCurrent() && selected) this@TvConnection.fieldOpened(field)
                 }
 
-                override fun appShown(app: String) = post { if (isCurrent() && selected) onApp(app) }
+                override fun appShown(app: String) = post {
+                    if (!isCurrent() || !selected) return@post
+                    namedApp = app
+                    publish()
+                    onApp(app)
+                }
 
                 override fun keyboardMoved(isUp: Boolean) = post { if (isCurrent()) showKeyboard(isUp) }
 
@@ -849,6 +868,7 @@ class TvConnection(
     }
 
     private fun publish() {
+        appOnScreen.value = namedApp.takeIf { phase == Phase.Ready }
         when (phase) {
             Phase.Ready -> shown.value = if (screenOn == false) Status.Off else Status.Connected
             Phase.NotPaired -> shown.value = Status.NotPaired

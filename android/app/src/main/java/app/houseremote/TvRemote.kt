@@ -68,6 +68,7 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.Status
+import app.houseremote.protocol.Video
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -94,6 +95,7 @@ class RemoteActions(
     val onKeyboard: () -> Unit = {},
     val onApps: () -> Unit = {},
     val onPower: () -> Unit = {},
+    val onJump: (Tv, Video, Long) -> Unit = { _, _, _ -> },
     val onSelector: (Press) -> Unit = {},
     val onSelectorPressed: (Boolean) -> Unit = {},
 )
@@ -153,6 +155,8 @@ fun TvRemote(
     val isConnected = tv == null || status == Status.Connected
     var isNameHeld by remember { mutableStateOf(false) }
     val held by heldPart(isNameHeld && tv != null)
+    var hasUnderHead by remember { mutableStateOf(false) }
+    val seek = seekLook(tv, tvColor, hasUnderHead, actions.onJump)
 
     // What lies under something else cannot be touched, so a screen reader leaves it out.
     fun Modifier.outOfReach(isCovered: Boolean) = if (isCovered || spots.isCard) clearAndSetSemantics {} else this
@@ -165,7 +169,7 @@ fun TvRemote(
                     Modifier.zIndex(1f)
                         .fillMaxWidth()
                         .onSizeChanged { onHead(it.height) }
-                        .nameLine(greys.line, tvColor, isConnected, { held }, card) {
+                        .nameLine(greys.line, tvColor, isConnected, { held }, card, seek) {
                             selectorLeft * (1 - first.value)
                         },
                 ) {
@@ -224,15 +228,20 @@ fun TvRemote(
                         spots,
                         card,
                         Modifier.outOfReach(open != null || isFirst),
+                        seek,
+                        tvColor,
+                        { held },
+                        canPull = open == null && !hasField && !spots.isCard,
                     )
-                    underHead(status)
+                    Box(Modifier.onSizeChanged { hasUnderHead = it.height > 0 }) { underHead(status) }
                 }
             }
         }
     }
 }
 
-private fun leftOnCard(card: Float) = (1 - card * GONE_BY).coerceAtLeast(0f)
+/** How much is left of what a [card] does not have. */
+fun leftOnCard(card: Float) = (1 - card * GONE_BY).coerceAtLeast(0f)
 
 /**
  * Between Mute and Power. On a card it takes their room, and grows upwards and downwards without moving the D-pad.
@@ -451,6 +460,7 @@ private fun moving(to: Dp, everythingElse: Any): State<Dp> =
  * while reconnecting. [breath] is what each part does when the TV is turned on or off. [voice] is null while the TV
  * does not listen. While the TV [hasField], the phone's keyboard and the [TypingBar] lie over the keys, and the D-pad
  * goes up to the middle of the room that they leave. [reach] is for everything but the [spots] and the favorites bar.
+ * The title of what is playing goes away for the D-pad then. [held] is how far the name is on its way to the cards.
  */
 @Composable
 private fun Remote(
@@ -464,6 +474,10 @@ private fun Remote(
     spots: SpotLook,
     card: () -> Float,
     reach: Modifier,
+    seek: SeekLook,
+    color: TvColor,
+    held: () -> Float,
+    canPull: Boolean,
 ) =
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val width = maxWidth
@@ -494,14 +508,15 @@ private fun Remote(
             // Out of sight, the keys get no touches.
             if (hasField) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures {} })
         }
+        val isOverDial = place == BarPlace.AboveDial
+        val besideBar = tv?.saved?.spots?.run { if (isOverDial) take(2) else drop(2) }
+        val isAlone = besideBar?.all { it.shown == null } == true
         if (tv != null)
             Box(Modifier.matchParentSize().graphicsLayer { alpha = 1 - typing.value }) {
                 val upper = moving(layout.upperSpots, rest)
                 val lower = moving(layout.lowerSpots, rest)
                 Spots(tv, layout.spotSize, upper, lower, greys, spots, card, breath)
                 // On a card the empty spots can be seen, so the bar leaves room for them there.
-                val beside = if (place == BarPlace.AboveDial) tv.saved.spots.take(2) else tv.saved.spots.drop(2)
-                val isAlone = beside.all { it.shown == null }
                 val onCard = moving(layout.bar, rest)
                 val onRemote = moving(if (isAlone) layout.barAlone else layout.bar, rest)
                 // With the key, that of another TV is there at once.
@@ -516,6 +531,12 @@ private fun Remote(
                     }
                 }
             }
+        val title = moving(if (isAlone) layout.videoAlone else layout.video, rest)
+        // Right under the line it has the place of what comes there.
+        val titleLeft = {
+            if (layout.fitsVideo) (1 - typing.value) * (if (isOverDial) 1f else 1 - seek.cover) else 0f
+        }
+        WhatIsPlaying(seek, color, title, layout.seekEnd, canPull, held, card, titleLeft, reach)
     }
 
 @Composable

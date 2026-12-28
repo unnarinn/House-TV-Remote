@@ -240,6 +240,27 @@ class TvConnectionTest {
     }
 
     @Test
+    fun `the app on the TV's screen is known only while the TV is heard`() = runTest {
+        val tv = start()
+        val link = ready()
+        link.tv.appShown("stremio")
+        runCurrent()
+        wait(7_000) // it goes silent
+        assertEquals(null, tv.onScreen.value)
+        link.tv.heard(null, null)
+        runCurrent()
+        assertEquals("stremio", tv.onScreen.value)
+        // Somebody may open another app on the TV while this one is not on the phone's screen.
+        tv.hide()
+        wait(4_000)
+        tv.show()
+        runCurrent()
+        assertEquals(null, tv.onScreen.value)
+        ready()
+        assertEquals(null, tv.onScreen.value)
+    }
+
+    @Test
     fun `a silent link without a replacement is given up`() = runTest {
         start()
         val link = ready()
@@ -1041,6 +1062,7 @@ class TvConnectionTest {
         val field = openField(tv, link)!!
         link.tv.appShown("before")
         runCurrent()
+        assertEquals("before", tv.onScreen.value)
         tv.select(false)
         tv.write(field, "d")
         link.tv.appShown("after")
@@ -1048,6 +1070,7 @@ class TvConnectionTest {
         assertEquals(null, tv.field.value)
         assertEquals(null, openField(tv, link))
         assertEquals(listOf("before"), apps)
+        assertEquals(null, tv.onScreen.value)
         assertEquals(listOf("on", "off"), link.typed)
     }
 

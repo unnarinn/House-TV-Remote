@@ -19,6 +19,14 @@ class RemoteLayoutTest {
         }
     }
 
+    @Test
+    fun `there is room for the title of a video on every phone`() {
+        val places = listOf(null) + BarPlace.entries
+        for (width in 288..398 step 10) for (height in 380..900 step 10) for (place in places) {
+            assertTrue("$width x $height, bar $place", RemoteLayout(width.dp, height.dp, place).fitsVideo)
+        }
+    }
+
     private fun RemoteLayout.gaps(width: Dp, place: BarPlace?): Map<String, Float> {
         val aside = (width / 2 - Sizes.besideSpot - spotSize / 2).value
         val middle = dial + dialSize / 2
@@ -29,7 +37,9 @@ class RemoteLayoutTest {
         val barSize = Sizes.bar * scale
         // The name on a card comes further down than the top row.
         val name = CardParts.name * (1 - CardParts.NAME_UP) - Sizes.top * (1 - CardParts.NAME_UP)
+        val videoEnd = video + Sizes.video
         return buildMap {
+            if (fitsVideo) put("the title of a video and the D-pad", (dial - videoEnd).value)
             put("the upper spots and the D-pad", toDial(upperSpots))
             put("the lower spots and the D-pad", toDial(lowerSpots))
             put("the upper and the lower spots", (lowerSpots - upperEnd).value)
@@ -45,6 +55,11 @@ class RemoteLayoutTest {
             if (place == BarPlace.AboveDial) {
                 put("the name and the bar", (bar - name).value)
                 put("the bar and the upper spots", (upperSpots - bar - barSize).value)
+                if (fitsVideo) {
+                    put("the bar and the title of a video", (video - bar - barSize).value)
+                    put("the bar alone and the title of a video", (videoAlone - barAlone - barSize).value)
+                    put("the title beside the bar alone and the D-pad", (dial - videoAlone - Sizes.video).value)
+                }
                 put("the bar alone and the D-pad", (dial - barAlone - barSize).value)
             } else {
                 put("the name and the upper spots", (upperSpots - name).value)

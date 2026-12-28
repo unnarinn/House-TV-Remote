@@ -6,9 +6,12 @@ import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.houseremote.protocol.CAST_PORT
 import app.houseremote.protocol.CODE_LENGTH
+import app.houseremote.protocol.Cast
 import app.houseremote.protocol.DeviceInfo
 import app.houseremote.protocol.NotPairedException
+import app.houseremote.protocol.NowPlaying
 import app.houseremote.protocol.PAIRING_PORT
 import app.houseremote.protocol.Pairing
 import app.houseremote.protocol.Press
@@ -21,8 +24,10 @@ import app.houseremote.protocol.TlsLink
 import app.houseremote.protocol.TooManyAttemptsException
 import app.houseremote.protocol.TvApp
 import app.houseremote.protocol.TvConnection
+import app.houseremote.protocol.Video
 import app.houseremote.protocol.WrongTvException
 import app.houseremote.protocol.keyHash
+import app.houseremote.protocol.useUntilCancelled
 import app.houseremote.tvapps.ListedApp
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -34,7 +39,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -56,8 +60,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** A paired TV and its connection. */
-class Tv(saved: SavedTv, val connection: TvConnection, @Volatile var host: String) {
+/** A paired TV and its connection. [nowPlaying] has one of its own, because the TV tells that somewhere else. */
+class Tv(saved: SavedTv, val connection: TvConnection, val nowPlaying: NowPlaying, @Volatile var host: String) {
     /** Another one takes its place when the TV gets another name or colour. */
     var saved by mutableStateOf(saved)
 
@@ -277,12 +281,15 @@ class Remotes(private val context: Context) {
                 hasNetwork.value = network != null
                 if (network == null) foundTvs.value = emptyList()
                 hops.add(if (network != null) "Wi-Fi found, network $network" else "Wi-Fi lost")
-                for (tv in tvList.value) if (network != null) tv.connection.networkFound()
-                else tv.connection.networkLost()
+                for (tv in tvList.value) {
+                    if (network != null) tv.connection.networkFound() else tv.connection.networkLost()
+                    tv.nowPlaying.networkChanged()
+                }
             }
         scope.launch { saved.identity } // making it takes a moment, so it is ready before the first pairing
         scope.launch { searchWhenNeeded() }
         scope.launch { recordWhileTvListens() }
+        scope.launch { followWhatPlays() }
         scope.launch { openPanel.collect { hand.cover(it != null) } }
     }
 
@@ -335,11 +342,12 @@ class Remotes(private val context: Context) {
 
     private fun connect(tv: SavedTv): Tv {
         lateinit var made: Tv
+        val log = { line: String -> hops.add("TV ${tvList.value.indexOf(made) + 1}: $line") }
         val connection =
             TvConnection(
                 scope,
                 now = SystemClock::elapsedRealtime,
-                log = { hops.add("TV ${tvList.value.indexOf(made) + 1}: $it") },
+                log,
                 onApp = {
                     hand.shows(made, it)
                     googleTvApps.shows(made, it)
@@ -361,8 +369,30 @@ class Remotes(private val context: Context) {
                     throw if (tv.id != null && there?.id == tv.id) NotPairedException(e) else e
                 }
             }
-        made = Tv(tv, connection, tv.host)
+        val nowPlaying =
+            NowPlaying(
+                newCast = { Cast(wifi.socket(), now = SystemClock::elapsedRealtime) },
+                address = { InetSocketAddress(made.host, CAST_PORT) },
+                connection.onScreen,
+                now = SystemClock::elapsedRealtime,
+                log,
+            )
+        made = Tv(tv, connection, nowPlaying, tv.host)
         return made
+    }
+
+    /** Only the TV on screen is asked what it plays, while it is on. */
+    private suspend fun followWhatPlays() =
+        combine(visible, current) { isVisible, tv -> tv.takeIf { isVisible } }
+            .flatMapLatest { tv ->
+                tv?.connection?.status?.map { status -> tv.takeIf { status == Status.Connected } } ?: flowOf(null)
+            }
+            .distinctUntilChanged()
+            .collectLatest { it?.nowPlaying?.follow() }
+
+    /** Goes to this [position] in the [video] on [tv]. */
+    fun jump(tv: Tv, video: Video, position: Long) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { tv.nowPlaying.jump(video, position) }
     }
 
     /** The microphone is on only while the TV on screen listens. */
@@ -799,21 +829,3 @@ class Remotes(private val context: Context) {
             )
     }
 }
-
-/** Only closing a socket stops a blocked read, so cancelling does that. */
-private suspend fun <S : AutoCloseable, T> S.useUntilCancelled(work: suspend CoroutineScope.(S) -> T): T =
-    coroutineScope {
-        val hangUp =
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                try {
-                    awaitCancellation()
-                } finally {
-                    close()
-                }
-            }
-        try {
-            work(this@useUntilCancelled)
-        } finally {
-            hangUp.cancel()
-        }
-    }
