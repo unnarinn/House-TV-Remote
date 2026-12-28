@@ -435,6 +435,9 @@ object Sizes {
     val volumeGap = 14.dp
     val volumeLine = 8.dp
 
+    /** How soft it is when it is gone. */
+    val volumeBlur = 8.5.dp
+
     val menuTop = 10.dp
     val menuSide = 44.dp
     val menuGap = 4.dp

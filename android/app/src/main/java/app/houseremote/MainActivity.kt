@@ -7,7 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.houseremote.protocol.Press
 
@@ -16,13 +16,12 @@ class MainActivity : ComponentActivity() {
     private val remotes
         get() = (application as App).remotes
 
-    /** Goes up for as long as a volume button is down. */
-    private var volumeTouches by mutableIntStateOf(0)
+    private var volumeTouch by mutableStateOf<VolumeTouch?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent { RemoteScreen(remotes) { volumeTouches } }
+        setContent { RemoteScreen(remotes) { volumeTouch } }
     }
 
     /** The icons of the status bar have to be seen on the other background too. */
@@ -44,13 +43,14 @@ class MainActivity : ComponentActivity() {
     /** The phone's volume buttons change the TV's volume. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val tv = tvForVolume(keyCode) ?: return super.onKeyDown(keyCode, event)
-        volumeTouches++
+        volumeTouch = VolumeTouch(isDown = true)
         tv.volumeButton(keyCode, event.repeatCount)
         return true
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         val tv = tvForVolume(keyCode) ?: return super.onKeyUp(keyCode, event)
+        volumeTouch = VolumeTouch(isDown = false)
         tv.press(keyCode, Press.Up)
         return true
     }
