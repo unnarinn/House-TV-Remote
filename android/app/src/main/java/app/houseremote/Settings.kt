@@ -107,7 +107,7 @@ fun ColumnScope.RemoteSettings(tv: Tv, remotes: Remotes) {
     Spacer(Modifier.height(Sizes.sheetGap))
     BarSettings(tv, remotes)
     Spacer(Modifier.height(Sizes.sheetGap))
-    Setting(R.drawable.remove, stringResource(R.string.remove), look.connected.power, look.raised) {
+    Setting(R.drawable.remove, stringResource(R.string.remove), look.connected.red, look.raised) {
         remotes.remove(tv)
     }
 }

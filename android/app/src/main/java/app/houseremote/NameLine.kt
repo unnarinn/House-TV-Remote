@@ -54,14 +54,15 @@ fun Modifier.nameLine(
 ): Modifier {
     val rest by
         animateColorAsState(if (isConnected) color.underName else color.underNameOff, tween(300), label = "line")
-    val lit by animateColorAsState(if (isConnected) color.plain else color.muted, tween(300), label = "lit line")
+    val lit by animateColorAsState(if (isConnected) color.underHeld else color.nameOff, tween(300), label = "lit line")
     val glow by animateFloatAsState(if (isConnected) 1f else MUTED_LIGHT, tween(300), label = "glow")
     // Everything that moves is left to the drawing, so that holding the name makes no new gradients.
     return drawWithCache {
         val greyLine = fadingLine(grey, GREY_ENDS)
         val colorLine = fadingLine(rest, COLOR_ENDS, COLOR_FROM)
         val litLine = fadingLine(lit, LIT_ENDS)
-        val light = Brush.radialGradient(listOf(color.glow, color.glow.copy(alpha = 0f)), Offset.Zero, size.width / 2)
+        val light =
+            Brush.radialGradient(listOf(color.nameGlow, color.nameGlow.copy(alpha = 0f)), Offset.Zero, size.width / 2)
         onDrawBehind {
             val part = held() * (1 - card())
             val top = size.height + lerp(Sizes.toLine, CardParts.toLine, card()).toPx()
