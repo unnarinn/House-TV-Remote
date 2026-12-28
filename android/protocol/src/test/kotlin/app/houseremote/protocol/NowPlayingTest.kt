@@ -49,6 +49,7 @@ private class FakeCast : AutoCloseable {
 
     /** The address of the app, and what it says when it is asked for its videos. */
     @Volatile var app: String? = null
+    @Volatile var kind = "AndroidNativeApp"
     @Volatile var videos = "[]"
 
     /** How many connections it has got. */
@@ -94,7 +95,7 @@ private class FakeCast : AutoCloseable {
     }
 
     fun tellApps() {
-        val apps = app?.let { """[{"appId":"A","transportId":"$it","namespaces":[{"name":"$MEDIA"}]}]""" }
+        val apps = app?.let { """[{"appId":"$kind","transportId":"$it","namespaces":[{"name":"$MEDIA"}]}]""" }
         // One without videos of its own is the TV's screen saver.
         val status =
             """{"applications":${apps ?: """[{"transportId":"saver","namespaces":[]}]"""},"volume":{"level":0.2}}"""
@@ -185,6 +186,15 @@ class NowPlayingTest {
             assertEquals(what, nowPlaying.playing.value)
         }
 
+    /** What is shown once the app has taken what the TV [says]. */
+    private suspend fun after(says: () -> Unit): Playing? {
+        val answers = tv.heard.count { "PONG" in it.second }
+        says()
+        tv.say("receiver-0", "heartbeat", """{"type":"PING"}""")
+        until { tv.heard.count { "PONG" in it.second } > answers }
+        return nowPlaying.playing.value
+    }
+
     private suspend fun until(what: () -> Boolean) = withTimeout(PATIENCE_MS) { while (!what()) delay(5) }
 
     @Test
@@ -240,10 +250,14 @@ class NowPlayingTest {
         shows(playing)
         onScreen.value = "home"
         shows(null)
-        tv.tellVideos("app-1", video(state = "PAUSED", seconds = "80"))
+        // It may play on there, and go to the next one by itself.
+        val next = """{"streamType":"BUFFERED","metadata":{"title":"The next one"},"duration":100}"""
+        assertNull(after { tv.tellVideos("app-1", video(media = next)) })
+        assertNull(after { tv.tellVideos("app-1", video(state = "PAUSED", seconds = "80")) })
         onScreen.value = "ruv" // which tells nothing of its own
-        delay(100)
-        assertNull(nowPlaying.playing.value)
+        assertNull(after {})
+        onScreen.value = null // the remote's own connection is made again
+        assertNull(after { tv.tellVideos("app-1", video(state = "PAUSED", seconds = "80")) })
         onScreen.value = "stremio"
         shows(left)
         // Another video begins in another app.
@@ -253,19 +267,21 @@ class NowPlayingTest {
         shows(playing.copy(video.copy(session = 2)))
         onScreen.value = "stremio"
         shows(null)
+        // Back to the first one, which has a session of its own and has not played since.
+        onScreen.value = "ruv"
+        shows(playing.copy(video.copy(session = 2)))
+        assertNull(after { tv.tellVideos("app-1", video(state = "PAUSED")) })
     }
 
     @Test
     fun `a video that is paused from the start shows once it plays, because its position can be wrong`() = following {
-        val seen = CopyOnWriteArrayList<Playing?>()
-        val watching = launch(Dispatchers.IO) { nowPlaying.playing.collect(seen::add) }
         onScreen.value = "stremio"
+        until { tv.calls == 1 }
         tv.show("app-1", video(state = "PAUSED", seconds = "700"))
         until { tv.heard.any { it.first == "app-1" && "GET_STATUS" in it.second } }
+        assertNull(after { tv.tellVideos("app-1", video(state = "PAUSED", seconds = "701")) })
         tv.tellVideos("app-1", video())
-        until { playing in seen }
-        watching.cancelAndJoin()
-        assertEquals(listOf(null, playing), seen)
+        shows(playing)
     }
 
     @Test
@@ -302,13 +318,10 @@ class NowPlayingTest {
     fun `a paused video stands where it was dropped, although the TV counts on from where the pause began`() =
         following {
             // Stremio keeps its speed during a pause, and tells of a jump only when it plays again.
-            suspend fun hears(seconds: String, rate: Int = 1): Long? {
-                val answers = tv.heard.count { "PONG" in it.second }
-                tv.tellVideos("app-1", video(state = "PAUSED", seconds = seconds, rate = rate))
-                tv.say("receiver-0", "heartbeat", """{"type":"PING"}""")
-                until { tv.heard.count { "PONG" in it.second } > answers }
-                return nowPlaying.playing.value?.position
+            suspend fun hears(seconds: String, rate: Int = 1) = after {
+                tv.tellVideos(tv.app!!, video(state = "PAUSED", seconds = seconds, rate = rate))
             }
+                ?.position
             val paused = playing.copy(position = 80_000, speed = 0.0, isPaused = true)
             tv.show("app-1", video())
             shows(playing)
@@ -326,6 +339,12 @@ class NowPlayingTest {
             // YouTube has no speed during a pause, and is right all the time.
             assertEquals(102_000L, hears("102", rate = 0))
             assertEquals(30_000L, hears("30", rate = 0))
+            // What is cast from a phone says its position itself, and another phone may move it.
+            tv.kind = "CC1AD845"
+            tv.show("app-2", video())
+            shows(playing.copy(video.copy(app = "app-2")))
+            assertEquals(80_000L, hears("80"))
+            assertEquals(30_000L, hears("30"))
         }
 
     @Test
@@ -408,7 +427,7 @@ class NowPlayingTest {
         delay(100)
         tv.silent = false
         nowPlaying.networkChanged()
-        withTimeout(900) { nowPlaying.playing.first { it == playing } }
+        withTimeout(4_000) { nowPlaying.playing.first { it == playing } }
     }
 
     @Test

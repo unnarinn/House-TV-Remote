@@ -55,6 +55,9 @@ class NowPlaying(
     /** The app that was on the screen when it began to play, or the first one that the TV named after that. */
     private var owner: String? = null
 
+    /** Whether another app has been on the screen since. That stays while the app on the screen is not known. */
+    private var isLeft = false
+
     /** The connection that is open. */
     @Volatile private var cast: Cast? = null
 
@@ -105,19 +108,26 @@ class NowPlaying(
     private fun hear(new: Playing?) {
         val before = heard
         heard = new
-        if (new == null) hasPlayed = false
-        if (new != null && !new.isPaused && (before == null || before.isPaused || before.video != new.video)) {
+        // Another video in the same session still belongs to the same app, which may be behind another one by now.
+        if (new?.video?.session != before?.video?.session) hasPlayed = false
+        if (new != null && !new.isPaused && (!hasPlayed || before?.isPaused == true)) {
             hasPlayed = true
             owner = null
+            isLeft = false
         }
-        look()
+        if (new == null) shown.value = null else look()
     }
 
+    /** Before the TV has said anything over a new connection, this changes nothing. */
     @Synchronized
     private fun look() {
+        val playing = heard ?: return
         val app = onScreen.value
-        if (hasPlayed && owner == null) owner = app
-        shown.value = heard.takeIf { hasPlayed && (app == null || app == owner) }
+        if (hasPlayed && app != null) {
+            if (owner == null) owner = app
+            isLeft = app != owner
+        }
+        shown.value = playing.takeIf { hasPlayed && !isLeft }
     }
 
     /** Until the connection breaks. */
@@ -144,8 +154,9 @@ class NowPlaying(
     suspend fun jump(video: Video, position: Long) {
         val cast = cast ?: return
         synchronized(this) {
+            val playing = heard ?: return
             if (shown.value?.video != video) return
-            heard = heard?.copy(position = position, since = now())
+            heard = playing.copy(position = position, since = now())
             look()
         }
         withContext(Dispatchers.IO) {

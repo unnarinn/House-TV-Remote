@@ -27,6 +27,9 @@ private const val MEDIA = "urn:x-cast:com.google.cast.media"
 /** The app on the TV is not told that this phone comes and goes, and cannot take it for one that casts. */
 private const val UNSEEN = 2
 
+/** What a TV calls every app that does not know Cast itself. */
+private const val NATIVE = "AndroidNativeApp"
+
 /** The bit for jumping in what can be done with a video. */
 private const val JUMP = 2L
 
@@ -68,12 +71,13 @@ class Cast(private val socket: Socket, private val pingMs: Long = PING_MS, priva
     private lateinit var source: BufferedSource
     private var request = 0
 
-    /** The number of the last jump, and where the video was before it, in seconds. */
-    private var jump = 0
+    /** The number of the last jump, which 0 never is, and where the video was before it, in seconds. */
+    private var jump = -1
     private var beforeJump = 0.0
 
-    /** The app that plays something. */
+    /** The app that plays something, and whether the TV reads that from Android because the app does not know Cast. */
     private var app: String? = null
+    private var isNative = false
 
     /** Its video. The TV describes it only when that has changed. */
     private var video: MediaStatus? = null
@@ -131,15 +135,16 @@ class Cast(private val socket: Socket, private val pingMs: Long = PING_MS, priva
             HEARTBEAT -> if (message.read<Request>()?.type == "PING") send(message.from, HEARTBEAT, Request("PONG"))
             RECEIVER -> {
                 val status = message.read<ReceiverMessage>()?.status ?: return
-                val next = status.apps.find { app -> app.namespaces.any { it.name == MEDIA } }?.address
+                val next = status.apps.find { app -> app.namespaces.any { it.name == MEDIA } }
                 // Another app may take a while to say what it plays, and what the one before it played is over.
-                if (next == null || (app != null && next != app)) onPlaying(null)
-                if (next == app) return
-                app = next
+                if (next == null || (app != null && next.address != app)) onPlaying(null)
+                if (next?.address == app) return
+                app = next?.address
+                isNative = next?.id == NATIVE
                 video = null
-                if (next != null) {
-                    send(next, CONNECTION, Request("CONNECT", connection = UNSEEN))
-                    ask(next, MEDIA, "GET_STATUS")
+                app?.let {
+                    send(it, CONNECTION, Request("CONNECT", connection = UNSEEN))
+                    ask(it, MEDIA, "GET_STATUS")
                 }
             }
             MEDIA -> {
@@ -153,7 +158,7 @@ class Cast(private val socket: Socket, private val pingMs: Long = PING_MS, priva
                 val status = answer.takeIf { it.type == "MEDIA_STATUS" }?.status ?: return
                 val new = status.firstOrNull()
                 val before = video
-                video = if (new != null && new.id == before?.id) new.after(before) else new
+                video = if (new != null && new.id == before?.id) new.after(before, isNative) else new
                 onPlaying(video?.toPlaying(message.from, now()))
             }
             CONNECTION ->
@@ -177,7 +182,6 @@ class Cast(private val socket: Socket, private val pingMs: Long = PING_MS, priva
         }
     }
 
-    @Synchronized
     private fun ask(to: String, namespace: String, type: String, video: Int? = null, seconds: Double? = null) =
         send(to, namespace, Request(type, ++request, video, seconds))
 
@@ -219,6 +223,7 @@ private data class Request(
 
 @Serializable
 private data class CastApp(
+    @SerialName("appId") val id: String? = null,
     @SerialName("transportId") val address: String? = null,
     val namespaces: List<Namespace> = emptyList(),
 )
@@ -245,14 +250,13 @@ private data class MediaStatus(
         get() = state == "PAUSED"
 
     /**
-     * With what the TV leaves out, or has wrong, taken from what it said [before] about the same video. It counts on
-     * during the pause of an app that keeps its speed then, and such an app does not say that it has jumped.
+     * With what the TV leaves out, or has wrong, taken from what it said [before] about the same video. For a
+     * [native][isNative] app that keeps its speed during a pause, the TV counts on then, and hears of no jump.
      */
-    fun after(before: MediaStatus) =
-        copy(
-            media = media ?: before.media,
-            seconds = if (isPaused && before.isPaused && playbackRate != 0.0) before.seconds else seconds,
-        )
+    fun after(before: MediaStatus, isNative: Boolean): MediaStatus {
+        val isWrong = isNative && playbackRate != 0.0 && isPaused && before.isPaused
+        return copy(media = media ?: before.media, seconds = if (isWrong) before.seconds else seconds)
+    }
 
     /** Null while there is only a player with nothing in it. While it loads, the video stands still. */
     fun toPlaying(app: String, now: Long): Playing? {
