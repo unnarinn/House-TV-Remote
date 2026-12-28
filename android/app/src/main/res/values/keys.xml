@@ -133,6 +133,7 @@
     <string name="key_box_power">Box power</string>
     <string name="key_receiver_power">Receiver power</string>
     <string name="keys_picture">Picture</string>
+    <string name="picture_settings">Picture settings</string>
     <string name="key_picture_size">Picture size</string>
     <string name="key_zoom_in">Zoom in</string>
     <string name="key_zoom_out">Zoom out</string>

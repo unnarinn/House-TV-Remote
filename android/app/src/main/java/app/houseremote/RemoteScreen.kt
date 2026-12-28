@@ -67,10 +67,14 @@ import kotlinx.coroutines.delay
 
 /** Android's key codes, which the TV uses too. */
 object Code {
-    /** Not keys: an app, and what opens the phone's keyboard and the apps on the phone. Never sent to a TV. */
+    /**
+     * Not keys: an app, what opens the phone's keyboard and the apps on the phone, and the TV's settings for its
+     * picture. Never sent to a TV.
+     */
     const val APP = 0
     const val KEYBOARD = -1
     const val APPS = -2
+    const val PICTURE_SETTINGS = -3
     const val HOME = 3
     const val BACK = 4
     const val UP = 19

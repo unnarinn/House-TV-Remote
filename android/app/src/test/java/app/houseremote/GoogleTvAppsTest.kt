@@ -49,6 +49,8 @@ class GoogleTvAppsTest {
 
     private val known = appLinks.keys.take(2).map { TvApp(it, "Known") }
     private val linked = known.first().id
+    private val byLink = Goal.App(linked)
+    private val films = Goal.App(FILMS)
     private val given =
         listOf(
             ListedApp(linked, "Known"),
@@ -300,19 +302,22 @@ class GoogleTvAppsTest {
     }
 
     @Test
-    fun `an app opens by House TV Apps, else by its own link, else the question comes up`() = test {
-        apps.open(FILMS, den, hasList = true)
-        apps.open(linked, den, hasList = true)
-        apps.open(linked, den, hasList = false)
+    fun `an app and picture settings open by House TV Apps, else by a link of their own, else it asks`() = test {
+        for (goal in listOf(films, byLink, Goal.PictureSettings)) apps.open(goal, den, hasList = true)
+        apps.open(byLink, den, hasList = false)
         runCurrent()
         val opens = "housetvapps://open/"
-        assertEquals(listOf(opens + FILMS, opens + linked, appLinks.getValue(linked)), denLink.opened)
+        val picture = "housetvapps://settings/picture"
+        assertEquals(listOf(opens + FILMS, opens + linked, picture, appLinks.getValue(linked)), denLink.opened)
         assertEquals(null, panel.value)
         denLink.opened.clear()
-        apps.open(FILMS, den, hasList = false, touched = bedroom)
-        runCurrent()
-        assertEquals(emptyList<String>(), denLink.opened)
-        assertEquals(Panel.AddHouseTvApps(den, touched = bedroom), panel.value)
+        for (goal in listOf(films, Goal.PictureSettings)) {
+            panel.value = null
+            apps.open(goal, den, hasList = false, touched = bedroom)
+            runCurrent()
+            assertEquals(emptyList<String>(), denLink.opened)
+            assertEquals(Panel.AddHouseTvApps(den, touched = bedroom), panel.value)
+        }
     }
 
     /** Refuses the first [count] links. */
@@ -325,7 +330,7 @@ class GoogleTvAppsTest {
     fun `refused, an app opens by its own link when it has one, else the question comes up`() = test {
         lists[den] = given.toSave()
         denLink.refuses(1)
-        apps.open(linked, den, hasList = true)
+        apps.open(byLink, den, hasList = true)
         runCurrent()
         assertEquals(appLinks.getValue(linked), denLink.opened.last())
         assertEquals(2, denLink.opened.size)
@@ -333,10 +338,10 @@ class GoogleTvAppsTest {
         assertEquals(null, panel.value)
 
         val question = Panel.AddHouseTvApps(den, touched = bedroom)
-        for ((id, count) in listOf(linked to 2, FILMS to 1)) {
+        for ((goal, count) in listOf(byLink to 2, films to 1, Goal.PictureSettings to 1)) {
             panel.value = null
             denLink.refuses(count)
-            apps.open(id, den, hasList = true, touched = bedroom)
+            apps.open(goal, den, hasList = true, touched = bedroom)
             runCurrent()
             assertEquals(question, panel.value)
         }
@@ -350,16 +355,16 @@ class GoogleTvAppsTest {
                 { hand.choose(bedroom) },
                 { panel.value = Panel.Cards },
                 { isVisible = false },
-                { apps.open(linked, bedroom, hasList = true) },
-                { apps.open(linked, den, hasList = false) },
+                { apps.open(byLink, bedroom, hasList = true) },
+                { apps.open(byLink, den, hasList = false) },
             )
-        for (goOn in meanwhile) for (id in listOf(FILMS, linked)) {
+        for (goOn in meanwhile) for (goal in listOf(films, byLink)) {
             hand.choose(den)
             isVisible = true
             panel.value = null
             lists[den] = given.toSave()
             denLink.onLink = {}
-            apps.open(id, den, hasList = true)
+            apps.open(goal, den, hasList = true)
             goOn()
             runCurrent()
             val open = panel.value

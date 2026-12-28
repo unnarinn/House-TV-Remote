@@ -29,7 +29,7 @@ data class Spot(val press: OwnKey? = null, val long: OwnKey? = null) {
         get() =
             when {
                 long != null -> Hold.Open
-                press == null || press.app != null || press.isPhones -> Hold.No
+                press == null || press.app != null || press.isPhones || press.code == Code.PICTURE_SETTINGS -> Hold.No
                 press.code == Code.LOUDER || press.code == Code.QUIETER -> Hold.Repeat
                 else -> Hold.LongPress
             }

@@ -28,7 +28,7 @@ private val OfThePhone =
 /** The first group has no [name]. */
 class KeyGroup(@StringRes val name: Int?, vararg val keys: TvKey)
 
-/** Every key that Android's remote standard has, those that are used most first. */
+/** Every key that Android's remote standard has, and what else there is to pick. What is used most comes first. */
 val KeyGroups =
     listOf(
         KeyGroup(
@@ -178,6 +178,7 @@ val KeyGroups =
         ),
         KeyGroup(
             R.string.keys_picture,
+            TvKey(Code.PICTURE_SETTINGS, R.string.picture_settings, R.drawable.display_settings),
             TvKey(255, R.string.key_picture_size, R.drawable.aspect_ratio),
             TvKey(168, R.string.key_zoom_in, R.drawable.zoom_in),
             TvKey(169, R.string.key_zoom_out, R.drawable.zoom_out),

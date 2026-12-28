@@ -6,15 +6,42 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** What opens something to move around in, so that the arrows are wanted on the TV that gets one. */
-private val OPENING = setOf(Code.APP, Code.HOME, Code.MENU, Code.GUIDE, Code.SETTINGS, Code.INPUT, Code.ALL_APPS)
+private val OPENING =
+    setOf(
+        Code.APP,
+        Code.HOME,
+        Code.MENU,
+        Code.GUIDE,
+        Code.SETTINGS,
+        Code.INPUT,
+        Code.ALL_APPS,
+        Code.PICTURE_SETTINGS,
+    )
 
 /** A Shield ignores the key for its settings, but opens them as an app, also over a video that goes on. */
 private const val SHIELD_SETTINGS = "com.android.tv.settings"
 
+/** What is opened on a TV, where no key does it. */
+sealed interface Goal {
+    /** The package name of the app that is started for it on a Shield. */
+    val onShield: String
+
+    /** The app with the package name [id]. */
+    data class App(val id: String) : Goal {
+        override val onShield
+            get() = id
+    }
+
+    /** The TV's settings for its picture. A Shield has them among all its settings. */
+    data object PictureSettings : Goal {
+        override val onShield = SHIELD_SETTINGS
+    }
+}
+
 /** What a touch of a spot has left to do. */
 sealed interface Rest {
-    /** The app with the package name [id] is to be opened on [tv]. */
-    data class Open(val tv: Tv, val id: String) : Rest
+    /** The [goal] is to be opened on [tv]. */
+    data class Open(val tv: Tv, val goal: Goal) : Rest
 
     /** The remote would flip to [tv], which cannot be reached. Nothing was done, and [press] was not sent. */
     data class Reach(val tv: Tv, val press: Press) : Rest
@@ -76,15 +103,21 @@ class Hand(first: Tv?, private val onLast: () -> Unit) {
         val tv = tvs.of(key) ?: return null
         val flips = key.code in OPENING && tv !== chosen.value
         if (flips && press != Press.Up && !tv.connection.status.value.isReached) return Rest.Reach(tv, press)
-        val app = key.app?.id ?: SHIELD_SETTINGS.takeIf { key.code == Code.SETTINGS && tv.saysShield }
-        if (app == null) {
+        val goal =
+            when {
+                key.app != null -> Goal.App(key.app.id)
+                key.code == Code.PICTURE_SETTINGS -> Goal.PictureSettings
+                key.code == Code.SETTINGS && tv.saysShield -> Goal.App(SHIELD_SETTINGS)
+                else -> null
+            }
+        if (goal == null) {
             press(tv, key.code, press)
             return null
         }
         if (press == Press.Up) return null // it opened when the finger landed or had been down for long enough
         opensMore()
         flipTo(tv)
-        return Rest.Open(tv, app)
+        return Rest.Open(tv, goal)
     }
 
     /**
