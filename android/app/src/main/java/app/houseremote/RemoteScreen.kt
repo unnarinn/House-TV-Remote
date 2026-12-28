@@ -247,6 +247,7 @@ private fun actions(
         onKeyboard = onKeyboard,
         onApps = remotes::openApps,
         onPower = { remotes.current.value?.connection?.power() },
+        onJump = remotes::jump,
         onSelector = { press ->
             when (press) {
                 Press.Tap -> if (remotes.panel.value is Panel.Menu) remotes.closePanel() else remotes.openMenu()

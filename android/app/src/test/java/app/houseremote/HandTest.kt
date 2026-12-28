@@ -35,7 +35,7 @@ class HandTest {
             TvConnection(backgroundScope, { currentTime }, onApp = { hand.shows(made, it) }) {
                 if (link.canOpen) link else throw IOException("away")
             }
-        made = Tv(SavedTv(key, key, "", null, 0), connection, "")
+        made = Tv(SavedTv(key, key, "", null, 0), connection, neverAsked(), "")
         connection.networkFound()
         connection.show()
         return made

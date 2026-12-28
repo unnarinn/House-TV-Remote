@@ -90,7 +90,7 @@ class Shade(private val lightness: Float, private val chroma: Float) {
  *
  * The top row has less of the colour. The TV's name is [name], and [nameOff] while it is not connected. The line under
  * it is [underName] or [underNameOff], and while the name is held [underHeld] or [nameOff], with [nameGlow] as its
- * light.
+ * light. While something is playing, [underName] is the played part and [underHeld] the dot at its end.
  */
 class TvColor(
     val plain: Color,
@@ -131,6 +131,9 @@ class Look(
     val quiet: Color,
     val waiting: Color,
     val underTvName: Color,
+    /** The part of a paused video that was played, and the pause sign at its end. */
+    val paused: Color,
+    val pauseSign: Color,
     val menu: Color,
     val menuShadow: Shadow?,
     val currentRow: Color,
@@ -215,6 +218,8 @@ private val Dark =
         quiet = Color(0xffa2a5ac),
         waiting = Color(0xff74777f),
         underTvName = Color(0xff66696f),
+        paused = Color(0xff696969),
+        pauseSign = Color(0xffb1b1b1),
         menu = Color(0xff26272b),
         menuShadow = null,
         currentRow = Color(0x17ffffff),
@@ -276,6 +281,8 @@ private val Light =
         quiet = Color(0xff5d6067),
         waiting = Color(0xff8a8d94),
         underTvName = Color(0xff94979e),
+        paused = Color(0xff9b9b9b),
+        pauseSign = Color(0xff747474),
         menu = Color.White,
         menuShadow = Shadow(radius = 44.dp, color = Color(0x2e141820), offset = DpOffset(0.dp, 16.dp)),
         currentRow = Color(0x12141820),
@@ -316,6 +323,7 @@ object Type {
     val leastTvName = 14.sp
     val rowName = style(17, 600)
     val state = style(13, 500)
+    val time = state.copy(fontFeatureSettings = "tnum")
     val volume = style(15, 500).copy(fontFeatureSettings = "tnum")
     val volumeSign = style(22, 600)
     val sheetTitle = style(22, 600)
@@ -498,6 +506,22 @@ object Sizes {
     val toAppRing = 4.dp
     val besideSpot = 10.dp
 
+    /** The line under the top row while something is playing. It is as wide as the room between the spots. */
+    val besideSeek = besideSpot + spot
+    val seekStart = 15.dp
+    val dot = 8.dp
+    val dotLight = 60.dp
+    val pauseBar = 2.5.dp
+    val pauseHeight = 10.dp
+    val pauseGap = 3.dp
+
+    /** The title of the video under it, and how much further down a finger can still pull the line. */
+    val toVideo = 18.dp
+    val video = 20.dp
+    val besideVideo = besideSeek + 6.dp
+    val videoFades = 36.dp
+    val underVideo = 4.dp
+
     /** How far the spots and the favorites bar stand from the row next to them, and the least on a low screen. */
     val fromRow = 25.dp
     val leastFromRow = 4.dp
@@ -518,8 +542,8 @@ object Sizes {
     val emptyBarIcon = 25.dp
     val besideBarName = 5.dp
 
-    /** The smallest that text on the bar gets, whatever text size the phone is set to. */
-    val leastBarName = 10.dp
+    /** The smallest that text on the bar and the times of a video get, whatever text size the phone is set to. */
+    val leastWords = 10.dp
 
     /** Its settings, which are cut as the bar is. */
     val choice = 56.dp

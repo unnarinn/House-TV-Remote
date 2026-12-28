@@ -69,6 +69,21 @@ class RemoteLayout(width: Dp, height: Dp, place: BarPlace?) {
     val upperSpots = top + toRow(above, leastAbove, width)
     val lowerSpots = bottom - toRow(below, Sizes.leastFromRow, width) - spotSize
 
+    /** The title of what is playing: right under the line, or level with the upper spots when the bar is there. */
+    val video =
+        if (isOverDial) min(upperSpots + (spotSize - Sizes.video) / 2, dial - Sizes.video - Sizes.leastFromRow)
+        else Sizes.toVideo
+
+    /** The same without spots beside the bar: midway between the bar and the D-pad. */
+    val videoAlone = if (isOverDial) (barAlone + barSize + dial - Sizes.video) / 2 else video
+
+    /** Whether there is room for it, which a low part of a split screen does not have. */
+    val fitsVideo =
+        video + Sizes.video < dial && (!isOverDial || (video > bar + barSize && videoAlone > barAlone + barSize))
+
+    /** How far down a finger can pull that line. */
+    val seekEnd = if (isOverDial) min(bar, barAlone) else min(video + Sizes.video + Sizes.underVideo, dial)
+
     /**
      * How far a spot stands from the row on its side, when the middle of the D-pad is [room] away from that. On a low
      * screen it is less, so that the spot does not come nearer to the D-pad than to the row.

@@ -77,7 +77,7 @@ class GoogleTvAppsTest {
             ) {
                 link
             }
-        made = Tv(SavedTv(key, key, "", null, 0), connection, "")
+        made = Tv(SavedTv(key, key, "", null, 0), connection, neverAsked(), "")
         connection.networkFound()
         connection.show()
         link.saysWhetherOn = true

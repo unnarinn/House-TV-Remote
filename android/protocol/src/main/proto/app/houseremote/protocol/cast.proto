@@ -1,0 +1,13 @@
+// Google Cast, port 8009. Four bytes with the length stand before each message.
+// The numbers are "optional" so that a 0 is sent too, instead of being left out.
+syntax = "proto3";
+package app.houseremote.protocol;
+
+message CastMessage {
+  optional int32 version = 1;  // 0 is 2.1.0, the only one
+  string from = 2;
+  string to = 3;  // "receiver-0" is the TV itself, and each app on it has an address of its own
+  string namespace = 4;
+  optional int32 payload_type = 5;  // 0 text, 1 bytes
+  string text = 6;  // JSON
+}

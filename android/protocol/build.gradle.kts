@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.wire)
     alias(libs.plugins.android.lint)
 }
@@ -21,6 +22,7 @@ wire {
 
 dependencies {
     api(libs.coroutines.core)
+    implementation(libs.serialization.json)
     implementation(libs.bouncycastle)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.junit)
