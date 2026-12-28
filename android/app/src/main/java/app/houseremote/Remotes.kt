@@ -146,8 +146,8 @@ sealed interface Panel {
     }
 
     /**
-     * Asks whether to add House TV Apps to [tv]: over the list in [from], or over the remote when an app was [touched]
-     * there that does not open without it. That can be the remote of another TV.
+     * Asks whether to add House TV Apps to [tv]: over the list in [from], or over the remote when something was
+     * [touched] there that does not open without it. That can be the remote of another TV.
      */
     data class AddHouseTvApps(val tv: Tv, val from: Apps? = null, val touched: Tv = tv) : Panel
 

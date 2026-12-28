@@ -71,9 +71,12 @@ class GoogleTvApps(
         if (ask(tv).await() == Listing.NoAnswer && isVisible()) onList(tv) { copy(failed = true) }
     }
 
-    /** Opens the [goal] on [tv], which was touched on the remote of [touched]. */
+    /**
+     * Opens the [goal] on [tv], which was touched on the remote of [touched]. A TV that has not given its list may have
+     * House TV Apps all the same, and nothing else opens the picture settings, so those are tried there too.
+     */
     fun open(goal: Goal, tv: Tv, hasList: Boolean, touched: Tv = tv) {
-        if (!hasList) return openByLink(goal, tv, touched)
+        if (goal is Goal.App && !hasList) return openByLink(goal, tv, touched)
         newest = Opening(tv, goal, HOUSE_TV_APPS, touched, now())
         when (goal) {
             is Goal.App -> tv.connection.openAppByHouseTvApps(goal.id)

@@ -302,22 +302,20 @@ class GoogleTvAppsTest {
     }
 
     @Test
-    fun `an app and picture settings open by House TV Apps, else by a link of their own, else it asks`() = test {
+    fun `without a list, an app opens by its own link or a question comes up, and picture settings are tried`() = test {
         for (goal in listOf(films, byLink, Goal.PictureSettings)) apps.open(goal, den, hasList = true)
-        apps.open(byLink, den, hasList = false)
+        for (goal in listOf(byLink, Goal.PictureSettings)) apps.open(goal, den, hasList = false)
         runCurrent()
         val opens = "housetvapps://open/"
         val picture = "housetvapps://settings/picture"
-        assertEquals(listOf(opens + FILMS, opens + linked, picture, appLinks.getValue(linked)), denLink.opened)
+        val expected = listOf(opens + FILMS, opens + linked, picture, appLinks.getValue(linked), picture)
+        assertEquals(expected, denLink.opened)
         assertEquals(null, panel.value)
         denLink.opened.clear()
-        for (goal in listOf(films, Goal.PictureSettings)) {
-            panel.value = null
-            apps.open(goal, den, hasList = false, touched = bedroom)
-            runCurrent()
-            assertEquals(emptyList<String>(), denLink.opened)
-            assertEquals(Panel.AddHouseTvApps(den, touched = bedroom), panel.value)
-        }
+        apps.open(films, den, hasList = false, touched = bedroom)
+        runCurrent()
+        assertEquals(emptyList<String>(), denLink.opened)
+        assertEquals(Panel.AddHouseTvApps(den, touched = bedroom), panel.value)
     }
 
     /** Refuses the first [count] links. */

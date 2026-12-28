@@ -121,6 +121,7 @@ class HandTest {
             Rest.Reach(google, Press.Tap),
             hand.touch(spot, listOf(shield, google), press),
         )
+        assertEquals(Rest.Reach(google, Press.Tap), touch(Code.PICTURE_SETTINGS))
         assertEquals(Rest.Reach(google, Press.Down), touch(Code.HOME, Press.Down))
         assertEquals(null, touch(Code.HOME, Press.Up))
         assertEquals(null, touch(Code.MUTE))
