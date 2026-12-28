@@ -65,13 +65,13 @@ fun BoxScope.Spots(
     greys: Greys,
     look: SpotLook,
     card: () -> Float,
-    breath: Modifier,
+    breath: () -> Float,
 ) {
     for (index in 0 until SPOTS) key(tv, index) {
         val side = if (index % 2 == 0) Alignment.TopStart else Alignment.TopEnd
         val top = if (index < 2) upper else lower
         val place = Modifier.align(side).padding(horizontal = Sizes.besideSpot).top { top.value }.size(size)
-        Spot(tv, index, greys, look, card, place.onPlaced { look.places?.spotIsAt(index, it) }.then(breath))
+        Spot(tv, index, greys, look, card, place.onPlaced { look.places?.spotIsAt(index, it) }.breathing(breath))
     }
 }
 
@@ -107,7 +107,7 @@ private fun Spot(tv: Tv, index: Int, greys: Greys, spots: SpotLook, card: () -> 
                 val name = shown.app?.name ?: stringResource(shown.known.name)
                 Key(
                     if (other == null || other === tv) name else "$name, ${other.name}",
-                    Modifier.matchParentSize().then(growing(shown)),
+                    Modifier.matchParentSize().growing(shown),
                     greys.button,
                     greys.pressedRound,
                     round = true,
@@ -145,7 +145,7 @@ private fun colorsOf(other: Tv): Pair<Color, Float> {
 
 /** A key that was just put there grows to its size. */
 @Composable
-fun growing(shown: OwnKey?): Modifier {
+fun Modifier.growing(shown: OwnKey?): Modifier {
     val size = remember { Animatable(1f) }
     var before by remember { mutableStateOf(shown) }
     LaunchedEffect(shown) {
@@ -155,7 +155,7 @@ fun growing(shown: OwnKey?): Modifier {
         size.snapTo(Sizes.NEW_KEY)
         size.animateTo(1f, tween(400, easing = Bounce))
     }
-    return Modifier.graphicsLayer {
+    return graphicsLayer {
         scaleX = size.value
         scaleY = size.value
     }

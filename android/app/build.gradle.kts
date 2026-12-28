@@ -27,6 +27,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    lint { warningsAsErrors = true }
+
     packaging {
         // BouncyCastle ships the same two files in each of its parts.
         resources.pickFirsts += listOf("META-INF/LICENSE.md", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
@@ -39,6 +41,7 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.foundation)
     implementation(libs.activity.compose)
+    lintChecks(libs.compose.lints)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.json)
     testImplementation(libs.junit)

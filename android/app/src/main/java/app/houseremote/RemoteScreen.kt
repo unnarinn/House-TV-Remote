@@ -49,6 +49,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -61,6 +62,7 @@ import app.houseremote.protocol.Press
 import app.houseremote.protocol.Status
 import app.houseremote.protocol.Volume
 import app.houseremote.protocol.VolumeStep
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /** Android's key codes, which the TV uses too. */
@@ -364,8 +366,15 @@ private fun NothingToTypeIn(touches: Int, hasField: Boolean) {
 
 @Composable
 private fun Level(volume: Volume, color: Color) {
-    val level by animateFloatAsState(volume.level.toFloat() / volume.max, tween(120), label = "level")
-    Box(Modifier.fillMaxHeight().fillMaxWidth(level).background(color, CircleShape))
+    val level = animateFloatAsState(volume.level.toFloat() / volume.max, tween(120), label = "level")
+    Box(Modifier.fillMaxHeight().partOfWidth { level.value }.background(color, CircleShape))
+}
+
+/** Like fillMaxWidth, for a [part] that moves: what it is on is not composed again for each frame. */
+private fun Modifier.partOfWidth(part: () -> Float) = layout { measurable, constraints ->
+    val width = (constraints.maxWidth * part()).roundToInt().coerceIn(constraints.minWidth, constraints.maxWidth)
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(width, placeable.height) { placeable.place(0, 0) }
 }
 
 /** Lights up again at each [step]. */

@@ -13,6 +13,8 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
+lint { warningsAsErrors = true }
+
 wire {
     kotlin {}
 }

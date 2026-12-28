@@ -154,7 +154,7 @@ private fun Select(unit: Dp, greys: Greys, eclipse: Eclipse, modifier: Modifier,
             .size(unit * DialParts.SELECT_WITH_GAP)
             .clip(CircleShape)
             .background(look.screen)
-            .drawBehind { drawRim(eclipse) }
+            .rim(eclipse)
             .spoken(stringResource(R.string.select), onKey)
             .touch(Hold.LongPress, { pressed = it }, onKey = onKey),
         Alignment.Center,
@@ -167,7 +167,7 @@ private fun Select(unit: Dp, greys: Greys, eclipse: Eclipse, modifier: Modifier,
                 }
                 .clip(CircleShape)
                 .background(if (pressed) greys.pressedIcon else greys.icon)
-                .drawBehind { drawShade(eclipse, look.screen) },
+                .shade(eclipse, look.screen),
         )
     }
 }

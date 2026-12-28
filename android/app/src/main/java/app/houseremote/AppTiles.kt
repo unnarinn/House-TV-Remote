@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,6 +113,7 @@ fun LazyGridScope.moreApps(search: AppSearch, panel: Panel.Apps, remotes: Remote
 
 /** Asks whether to add House TV Apps to the TV of [panel]. */
 @Composable
+@ReadOnlyComposable
 fun addQuestion(panel: Panel.AddHouseTvApps, remotes: Remotes) =
     Question(
         panel.tv,
