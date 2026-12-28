@@ -24,19 +24,36 @@ private const val WORKED_MS = 5_000L
 
 /**
  * What one TV plays, and the only owner of the connection that tells it. It has that only during [follow]. [newCast]
- * may fail when there is no Wi-Fi, and [address] may change. [now] has to keep counting while the phone sleeps.
+ * may fail when there is no Wi-Fi, and [address] may change. [onScreen] is the app on the TV's screen, as in
+ * [TvConnection]. [now] has to keep counting while the phone sleeps.
  */
 class NowPlaying(
     private val newCast: () -> Cast,
     private val address: () -> InetSocketAddress,
+    private val onScreen: StateFlow<String?>,
     private val now: () -> Long,
     private val log: (String) -> Unit = {},
     private val workedMs: Long = WORKED_MS,
 ) {
     private val shown = MutableStateFlow<Playing?>(null)
 
-    /** Null when nothing is playing, or when the TV does not say it. */
+    /**
+     * Null when nothing is playing, or when the TV does not say it. A TV goes on telling about a video that was left
+     * for another app, which may tell nothing itself, so this has a video only while its own app is on the screen.
+     */
     val playing: StateFlow<Playing?> = shown.asStateFlow()
+
+    /** What the TV said last over this connection. */
+    private var heard: Playing? = null
+
+    /**
+     * Whether that has played since the connection was made. If not, the TV may have its position wrong: it can go on
+     * counting during a pause.
+     */
+    private var hasPlayed = false
+
+    /** The app that was on the screen when it began to play, or the first one that the TV named after that. */
+    private var owner: String? = null
 
     /** The connection that is open. */
     @Volatile private var cast: Cast? = null
@@ -47,13 +64,16 @@ class NowPlaying(
     /** Keeps [playing] up to date until it is cancelled. */
     suspend fun follow() {
         try {
-            network.collectLatest {
-                // Launched, because this blocks its thread, and the flow would not see the next change from there.
-                coroutineScope { launch(Dispatchers.IO) { stayConnected() } }
+            coroutineScope {
+                launch { onScreen.collect { look() } }
+                network.collectLatest {
+                    // Launched, because this blocks its thread, and the flow would not see the next change from there.
+                    coroutineScope { launch(Dispatchers.IO) { stayConnected() } }
+                }
             }
         } finally {
             cast = null
-            shown.value = null
+            hear(null)
         }
     }
 
@@ -67,11 +87,37 @@ class NowPlaying(
             if ((cast?.heard ?: started) - started >= workedMs) {
                 failed = 0
             } else {
-                shown.value = null
+                hear(null)
                 delay(RETRY_MS[failed.coerceAtMost(RETRY_MS.lastIndex)])
                 failed++
             }
         }
+    }
+
+    /** What is shown stays until the TV says something. */
+    @Synchronized
+    private fun forget() {
+        heard = null
+        hasPlayed = false
+    }
+
+    @Synchronized
+    private fun hear(new: Playing?) {
+        val before = heard
+        heard = new
+        if (new == null) hasPlayed = false
+        if (new != null && !new.isPaused && (before == null || before.isPaused || before.video != new.video)) {
+            hasPlayed = true
+            owner = null
+        }
+        look()
+    }
+
+    @Synchronized
+    private fun look() {
+        val app = onScreen.value
+        if (hasPlayed && owner == null) owner = app
+        shown.value = heard.takeIf { hasPlayed && (app == null || app == owner) }
     }
 
     /** Until the connection breaks. */
@@ -80,7 +126,8 @@ class NowPlaying(
             newCast().useUntilCancelled {
                 it.open(address())
                 cast = it
-                it.follow(shown::value::set)
+                forget()
+                it.follow(::hear)
             }
         } catch (e: CancellationException) {
             throw e
@@ -96,8 +143,11 @@ class NowPlaying(
      */
     suspend fun jump(video: Video, position: Long) {
         val cast = cast ?: return
-        if (shown.value?.video != video) return
-        shown.update { if (it?.video == video) it.copy(position = position, since = now()) else it }
+        synchronized(this) {
+            if (shown.value?.video != video) return
+            heard = heard?.copy(position = position, since = now())
+            look()
+        }
         withContext(Dispatchers.IO) {
             try {
                 cast.jump(video, position)

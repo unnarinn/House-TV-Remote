@@ -1041,6 +1041,7 @@ class TvConnectionTest {
         val field = openField(tv, link)!!
         link.tv.appShown("before")
         runCurrent()
+        assertEquals("before", tv.onScreen.value)
         tv.select(false)
         tv.write(field, "d")
         link.tv.appShown("after")
@@ -1048,6 +1049,7 @@ class TvConnectionTest {
         assertEquals(null, tv.field.value)
         assertEquals(null, openField(tv, link))
         assertEquals(listOf("before"), apps)
+        assertEquals(null, tv.onScreen.value)
         assertEquals(listOf("on", "off"), link.typed)
     }
 

@@ -10,9 +10,10 @@ import app.houseremote.protocol.Press
 import app.houseremote.protocol.Volume
 import app.houseremote.tvapps.ListedApp
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Of a TV that is never asked what it plays. */
-fun neverAsked() = NowPlaying({ error("asked") }, { error("asked") }, { 0 })
+fun neverAsked() = NowPlaying({ error("asked") }, { error("asked") }, MutableStateFlow(null), { 0 })
 
 /** An open connection to a TV that is on. It keeps the keys and the links, and answers to links as it is told to. */
 class FakeLink(override val model: String) : Link {

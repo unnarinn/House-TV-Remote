@@ -373,6 +373,7 @@ class Remotes(private val context: Context) {
             NowPlaying(
                 newCast = { Cast(wifi.socket(), now = SystemClock::elapsedRealtime) },
                 address = { InetSocketAddress(made.host, CAST_PORT) },
+                connection.onScreen,
                 now = SystemClock::elapsedRealtime,
                 log,
             )

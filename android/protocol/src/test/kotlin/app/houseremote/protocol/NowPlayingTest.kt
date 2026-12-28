@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -143,8 +144,11 @@ class NowPlayingTest {
     @Volatile private var clock: () -> Long = { 1_000 }
     private val realClock = { System.nanoTime() / 1_000_000 }
 
+    /** The TV has not named it yet. */
+    private val onScreen = MutableStateFlow<String?>(null)
+
     private val nowPlaying =
-        NowPlaying({ Cast(Socket(), PING_MS) { clock() } }, { tv.address }, { clock() }, workedMs = WORKED_MS)
+        NowPlaying({ Cast(Socket(), PING_MS) { clock() } }, { tv.address }, onScreen, { clock() }, workedMs = WORKED_MS)
 
     @After fun stop() = tv.close()
 
@@ -222,6 +226,42 @@ class NowPlayingTest {
         shows(playing)
         tv.show("app-2")
         shows(null)
+    }
+
+    @Test
+    fun `a video that was left for another app is gone, and comes back with its app`() = following {
+        val left = playing.copy(position = 80_000, speed = 0.0, isPaused = true)
+        onScreen.value = "stremio"
+        tv.show("app-1", video())
+        shows(playing)
+        onScreen.value = "home"
+        shows(null)
+        tv.tellVideos("app-1", video(state = "PAUSED", seconds = "80"))
+        onScreen.value = "ruv" // which tells nothing of its own
+        delay(100)
+        assertNull(nowPlaying.playing.value)
+        onScreen.value = "stremio"
+        shows(left)
+        // Another video begins in another app.
+        onScreen.value = "ruv"
+        shows(null)
+        tv.tellVideos("app-1", video(id = 2))
+        shows(playing.copy(video.copy(session = 2)))
+        onScreen.value = "stremio"
+        shows(null)
+    }
+
+    @Test
+    fun `a video that is paused from the start shows once it plays, because its position can be wrong`() = following {
+        val seen = CopyOnWriteArrayList<Playing?>()
+        val watching = launch(Dispatchers.IO) { nowPlaying.playing.collect(seen::add) }
+        onScreen.value = "stremio"
+        tv.show("app-1", video(state = "PAUSED", seconds = "700"))
+        until { tv.heard.any { it.first == "app-1" && "GET_STATUS" in it.second } }
+        tv.tellVideos("app-1", video())
+        until { playing in seen }
+        watching.cancelAndJoin()
+        assertEquals(listOf(null, playing), seen)
     }
 
     @Test

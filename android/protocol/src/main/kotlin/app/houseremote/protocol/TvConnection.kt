@@ -156,6 +156,13 @@ class TvConnection(
     /** Such as "SHIELD Android TV". Null until the TV has been connected. */
     val model: StateFlow<String?> = ownModel.asStateFlow()
 
+    private val appOnScreen = MutableStateFlow<String?>(null)
+
+    /**
+     * The package name of the app on the TV's screen. Null until the TV has named it, which only the selected one does.
+     */
+    val onScreen: StateFlow<String?> = appOnScreen.asStateFlow()
+
     private var phase = Phase.Idle
     private var online = false
     private var selected = false
@@ -258,6 +265,7 @@ class TvConnection(
         link?.setTyping(on)
         if (phase == Phase.Ready) alive()
         if (on) return@post hurry()
+        appOnScreen.value = null
         fieldClosed()
         // The finger's release will go to the other TV, so this one is told now.
         if (phase == Phase.Ready) release()
@@ -666,6 +674,7 @@ class TvConnection(
         awaitsAnswer = false
         if (ownModel.value == null) log("is a ${fresh.model}")
         ownModel.value = fresh.model
+        appOnScreen.value = null
         dead.stop()
         enter(Phase.Ready)
         fresh.listen(
@@ -684,7 +693,11 @@ class TvConnection(
                     if (isCurrent() && selected) this@TvConnection.fieldOpened(field)
                 }
 
-                override fun appShown(app: String) = post { if (isCurrent() && selected) onApp(app) }
+                override fun appShown(app: String) = post {
+                    if (!isCurrent() || !selected) return@post
+                    appOnScreen.value = app
+                    onApp(app)
+                }
 
                 override fun keyboardMoved(isUp: Boolean) = post { if (isCurrent()) showKeyboard(isUp) }
 
