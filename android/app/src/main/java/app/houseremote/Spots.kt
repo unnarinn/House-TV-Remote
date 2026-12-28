@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -60,8 +59,8 @@ class SpotLook(
 fun BoxScope.Spots(
     tv: Tv,
     size: Dp,
-    upper: State<Dp>,
-    lower: State<Dp>,
+    upper: () -> Dp,
+    lower: () -> Dp,
     greys: Greys,
     look: SpotLook,
     card: () -> Float,
@@ -70,7 +69,7 @@ fun BoxScope.Spots(
     for (index in 0 until SPOTS) key(tv, index) {
         val side = if (index % 2 == 0) Alignment.TopStart else Alignment.TopEnd
         val top = if (index < 2) upper else lower
-        val place = Modifier.align(side).padding(horizontal = Sizes.besideSpot).top { top.value }.size(size)
+        val place = Modifier.align(side).padding(horizontal = Sizes.besideSpot).top(top).size(size)
         Spot(tv, index, greys, look, card, place.onPlaced { look.places?.spotIsAt(index, it) }.breathing(breath))
     }
 }
