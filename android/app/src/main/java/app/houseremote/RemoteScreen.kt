@@ -10,12 +10,15 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +50,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -93,16 +98,24 @@ object Code {
     const val ALL_APPS = 284
 }
 
-private const val VOLUME_SHOWN_MS = 1_500L
+private const val VOLUME_SHOWN_MS = 700L
+
+/** How long the volume bar takes to come and to go, and when the title that it covers starts to come back. */
+private const val VOLUME_COMES_MS = 120
+private const val VOLUME_GOES_MS = 250
+private const val VOLUME_UNCOVERS_MS = 150
 
 private const val NO_FIELD_SHOWN_MS = 2_000L
 
 /** Nobody reads a question and answers it sooner than this. Android by itself took 22 to 98 ms on a slow emulator. */
 private const val FASTEST_FINGER_MS = 500L
 
-/** [volumeTouches] changes for as long as one of the phone's volume buttons is down. */
+/** One of the phone's volume buttons went down, or came up again. */
+class VolumeTouch(val isDown: Boolean)
+
+/** [volumeTouch] is the last one, or null before the first. */
 @Composable
-fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
+fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
     val current by remotes.current.collectAsState()
     val tvs by remotes.tvs.collectAsState()
     val panel by remotes.panel.collectAsState()
@@ -183,7 +196,7 @@ fun RemoteScreen(remotes: Remotes, volumeTouches: () -> Int) {
                         val step by tv.connection.volumeStep.collectAsState()
                         val color = look.of(tv.saved).plain
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            VolumeBar(volume, step, status == Status.Connected, color, volumeTouches)
+                            VolumeBar(volume, step, status == Status.Connected, color, volumeTouch)
                             NothingToTypeIn(inVain, hasField = field != null)
                         }
                     }
@@ -315,31 +328,46 @@ private fun remoteSize(isZoomedOut: Boolean, held: Boolean): State<Float> {
 
 /**
  * How loud the TV is, while one of the phone's volume buttons is used. When the TV does not know, the half of the bar
- * that the last [step] went to lights up instead.
+ * that the last [step] went to lights up instead. The bar goes soft as it goes, from Android 12 on. It gives up its
+ * height before it is gone, which tells what it covers to come back.
  */
 @Composable
-private fun VolumeBar(volume: Volume?, step: VolumeStep?, connected: Boolean, color: Color, touches: () -> Int) {
+private fun VolumeBar(volume: Volume?, step: VolumeStep?, connected: Boolean, color: Color, touch: () -> VolumeTouch?) {
     val look = LocalLook.current
     var used by remember { mutableStateOf(false) }
-    val touched = touches()
-    LaunchedEffect(touched) {
-        if (touched == 0) return@LaunchedEffect
-        used = true
+    val newest = touch()
+    LaunchedEffect(newest) {
+        used = newest != null
+        if (newest?.isDown == true) return@LaunchedEffect // it stays until the button is let go
         delay(VOLUME_SHOWN_MS)
         used = false
     }
     val known = volume?.takeIf { it.max > 0 }
     var last by remember { mutableStateOf(step) }
     if (step != null) last = step // what is on the bar while it fades away
-    AnimatedVisibility(used && connected && (known ?: step) != null, enter = fadeIn(tween(120)), exit = fadeOut()) {
+    AnimatedVisibility(
+        used && connected && (known ?: step) != null,
+        enter = fadeIn(tween(VOLUME_COMES_MS)),
+        exit =
+            fadeOut(tween(VOLUME_GOES_MS)) +
+                shrinkVertically(snap(VOLUME_UNCOVERS_MS), shrinkTowards = Alignment.Top, clip = false) { 0 },
+    ) {
+        val blur =
+            transition.animateFloat({ tween(VOLUME_GOES_MS) }, label = "blur") {
+                if (it == EnterExitState.PostExit) 1f else 0f
+            }
         val louder = last?.louder == true
         val spoken =
             if (known != null) stringResource(R.string.volume, known.level, known.max)
             else stringResource(if (louder) R.string.louder_spoken else R.string.quieter_spoken)
         Row(
-            Modifier.padding(horizontal = Sizes.volumeSide).height(Sizes.volume).semantics {
-                contentDescription = spoken
-            },
+            Modifier.graphicsLayer {
+                    val radius = Sizes.volumeBlur.toPx() * blur.value
+                    renderEffect = if (radius > 0) BlurEffect(radius, radius, TileMode.Decal) else null
+                }
+                .padding(horizontal = Sizes.volumeSide)
+                .height(Sizes.volume)
+                .semantics { contentDescription = spoken },
             Arrangement.spacedBy(Sizes.volumeGap),
             Alignment.CenterVertically,
         ) {
