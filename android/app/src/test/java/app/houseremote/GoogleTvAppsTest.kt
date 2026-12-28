@@ -26,6 +26,9 @@ private const val FILMS = "com.example.films"
 private const val LAUNCHER = "com.google.android.apps.tv.launcherx"
 private const val PLAY_STORE = "com.android.vending"
 
+/** A home screen that is in the list, which Google's own is not. */
+private const val OTHER_LAUNCHER = "com.example.launcher"
+
 /** Longer than a TV may take to give its list. */
 private const val GIVEN_UP_MS = 21_000L
 
@@ -41,14 +44,24 @@ class GoogleTvAppsTest {
     private lateinit var apps: GoogleTvApps
 
     private val panel = MutableStateFlow<Panel?>(null)
-    private val lists = mutableMapOf<Tv, List<TvApp>>()
+    private val lists = mutableMapOf<Tv, SavedApps>()
     private var isVisible = true
 
     private val known = appLinks.keys.take(2).map { TvApp(it, "Known") }
     private val linked = known.first().id
     private val given =
-        listOf(ListedApp(linked, "Known"), ListedApp(FILMS, "Películas"), ListedApp(FILMS, "Películas again"))
-    private val list = listOf(TvApp(linked, "Known"), TvApp(FILMS, "Películas"))
+        listOf(
+            ListedApp(linked, "Known"),
+            ListedApp(FILMS, "Películas"),
+            ListedApp(FILMS, "Películas again"),
+            ListedApp(OTHER_LAUNCHER, "Launcher", is_home_screen = true),
+        )
+    private val list =
+        listOf(
+            TvApp(linked, "Known"),
+            TvApp(FILMS, "Películas"),
+            TvApp(OTHER_LAUNCHER, "Launcher"),
+        )
 
     private fun TestScope.connected(key: String, link: FakeLink): Tv {
         lateinit var made: Tv
@@ -91,7 +104,7 @@ class GoogleTvAppsTest {
                 { isVisible },
                 { known },
                 lists::get,
-                { tv, new -> if (new == null) lists -= tv else lists[tv] = new.named() },
+                { tv, new -> if (new == null) lists -= tv else lists[tv] = new.toSave() },
             )
         runCurrent()
         body()
@@ -145,7 +158,7 @@ class GoogleTvAppsTest {
             add(question, End.Given)
             assertEquals(Panel.Apps(den, list), panel.value)
             assertEquals(listOf(ASKED), denLink.links())
-            assertEquals(list, lists.remove(den))
+            assertEquals(list, lists.remove(den)?.apps)
         }
     }
 
@@ -162,7 +175,7 @@ class GoogleTvAppsTest {
             isVisible = true
             add(Panel.AddHouseTvApps(den), end, goOn)
             assertEquals(open, panel.value)
-            assertEquals(list.takeIf { end == End.Given }, lists.remove(den))
+            assertEquals(list.takeIf { end == End.Given }, lists.remove(den)?.apps)
         }
     }
 
@@ -206,7 +219,7 @@ class GoogleTvAppsTest {
         assertEquals(Panel.Apps(den, list), panel.value)
     }
 
-    private fun TestScope.show(end: End, last: List<TvApp>?) {
+    private fun TestScope.show(end: End, last: SavedApps?) {
         denLink.willAnswer(end)
         if (last != null) lists[den] = last
         backgroundScope.launch { apps.show(Panel.Apps(den, emptyList()), last) }
@@ -215,7 +228,8 @@ class GoogleTvAppsTest {
 
     @Test
     fun `the list from last time is there at once, and then what has changed`() = test {
-        val before = Panel.Apps(den, listOf(TvApp("gone", "Gone")))
+        val last = SavedApps(pass = null, listOf(TvApp("gone", "Gone")), homeScreens = emptySet())
+        val before = Panel.Apps(den, last.apps)
         val after =
             mapOf(
                 End.Given to Panel.Apps(den, list),
@@ -223,30 +237,46 @@ class GoogleTvAppsTest {
                 End.Nothing to before.copy(failed = true),
             )
         for ((end, open) in after) {
-            show(end, before.apps)
+            show(end, last)
             if (end != End.Missing) {
                 assertEquals(before, panel.value)
                 panel.value = null
-                show(end, before.apps) // opened again, it waits for the same answer
+                show(end, last) // opened again, it waits for the same answer
             }
             advanceTimeBy(GIVEN_UP_MS)
             assertEquals(listOf(ASKED), denLink.links())
             assertEquals(open, panel.value)
-            assertEquals(open.apps.takeUnless { open.onlyKnown }, lists[den])
+            assertEquals(open.apps.takeUnless { open.onlyKnown }, lists[den]?.apps)
         }
     }
 
     @Test
     fun `a TV is not asked while one of its apps is on the screen, as that would pause it`() = test {
-        val last = list + TvApp(PLAY_STORE, "Play Store")
+        val last = (given + ListedApp(PLAY_STORE, "Play Store")).toSave()
         for ((app, asked) in
-            listOf(FILMS to false, LAUNCHER to true, PLAY_STORE to true, "new" to true, linked to false)) {
+            listOf(
+                FILMS to false,
+                LAUNCHER to true,
+                OTHER_LAUNCHER to true,
+                PLAY_STORE to true,
+                "new" to true,
+                linked to false,
+            )) {
             shows(denLink, app)
             show(End.Nothing, last)
             advanceTimeBy(GIVEN_UP_MS)
             assertEquals(app, if (asked) listOf(ASKED) else emptyList(), denLink.links())
-            assertEquals(Panel.Apps(den, last, failed = asked), panel.value)
+            assertEquals(Panel.Apps(den, last.apps, failed = asked), panel.value)
         }
+    }
+
+    @Test
+    fun `a TV that has not said which app is its home screen is asked over any of them`() = test {
+        shows(denLink, FILMS)
+        show(End.Given, SavedApps(pass = null, list))
+        advanceTimeBy(1_000)
+        assertEquals(listOf(ASKED), denLink.links())
+        assertEquals(setOf(OTHER_LAUNCHER), lists[den]?.homeScreens)
     }
 
     @Test
@@ -293,7 +323,7 @@ class GoogleTvAppsTest {
 
     @Test
     fun `refused, an app opens by its own link when it has one, else the question comes up`() = test {
-        lists[den] = list
+        lists[den] = given.toSave()
         denLink.refuses(1)
         apps.open(linked, den, hasList = true)
         runCurrent()
@@ -327,7 +357,7 @@ class GoogleTvAppsTest {
             hand.choose(den)
             isVisible = true
             panel.value = null
-            lists[den] = list
+            lists[den] = given.toSave()
             denLink.onLink = {}
             apps.open(id, den, hasList = true)
             goOn()
@@ -350,7 +380,7 @@ class GoogleTvAppsTest {
         shows(denLink, HOUSE_TV_APPS)
         advanceTimeBy(1_000)
         assertEquals(listOf(ASKED), denLink.links())
-        assertEquals(list, lists[den])
+        assertEquals(list, lists[den]?.apps)
         assertEquals(null, panel.value)
 
         advanceTimeBy(60_000)

@@ -273,7 +273,7 @@ class Remotes(private val context: Context) {
                 openPanel,
                 isVisible = visible::value,
                 known = play::tvApps,
-                load = { saved.apps(it.saved)?.apps },
+                load = { saved.apps(it.saved) },
                 save = ::saveList,
             )
         wifi =
@@ -331,7 +331,7 @@ class Remotes(private val context: Context) {
         try {
             synchronized(this) {
                 // One that was removed meanwhile leaves nothing here.
-                if (tv in tvList.value) saved.save(tv.saved, SavedApps(pass = null, apps.named()))
+                if (tv in tvList.value) saved.save(tv.saved, apps.toSave())
             }
         } catch (e: IOException) {
             hops.add("Not saved: ${e.javaClass.simpleName}")
@@ -671,7 +671,7 @@ class Remotes(private val context: Context) {
                     if (place != null && isAskedFor) openPanel.value = empty.copy(failed = true)
                     return@launch
                 }
-                if (!isShield) return@launch googleTvApps.show(empty, known?.apps)
+                if (!isShield) return@launch googleTvApps.show(empty, known)
                 if (known == null && !isAskedFor) return@launch
                 val before = empty.copy(apps = known?.apps.orEmpty(), pass = known?.pass)
                 openPanel.value = if (known != null) before else Panel.Code(tv.toPair(), forApps = true, place = place)

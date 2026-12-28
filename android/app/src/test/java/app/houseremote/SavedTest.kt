@@ -70,9 +70,20 @@ class SavedTest {
     @Test
     fun `the list of a Google TV has no pass`() {
         val apps = listOf(TvApp("com.example.films", "Películas"))
-        val read = savedApps(SavedApps(pass = null, apps).toJson())
-        assertEquals(null, read.pass)
-        assertEquals(apps, read.apps)
+        for (homeScreens in listOf(setOf("com.example.home"), emptySet())) {
+            val read = savedApps(SavedApps(pass = null, apps, homeScreens).toJson())
+            assertEquals(null, read.pass)
+            assertEquals(apps, read.apps)
+            assertEquals(homeScreens, read.homeScreens)
+        }
+    }
+
+    /** Read as having none, a TV would never be asked while its home screen is one of these apps. */
+    @Test
+    fun `a list from version 0_2 does not say which apps can be the home screen`() {
+        val read = savedApps("""{"apps":[{"id":"com.example.films","name":"Películas"}]}""")
+        assertEquals(listOf(TvApp("com.example.films", "Películas")), read.apps)
+        assertEquals(null, read.homeScreens)
     }
 
     @Test
