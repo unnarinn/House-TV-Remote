@@ -5,9 +5,7 @@ import java.net.InetSocketAddress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -142,7 +140,6 @@ class NowPlaying(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
             log("what is playing: ${e.javaClass.simpleName}")
         }
     }

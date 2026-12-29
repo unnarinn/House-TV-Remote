@@ -11,11 +11,9 @@ import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
-import kotlin.coroutines.resume
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
@@ -111,22 +109,16 @@ class ListApps internal constructor(internal val port: Int, private val key: Byt
 
 /**
  * All that is said at [address] until it hangs up. Null when nobody is let in, or let in and told nothing: some VPNs do
- * that as long as the port on the TV is closed. Cancelling closes the socket, because that is the only thing that stops
- * a blocked read.
+ * that as long as the port on the TV is closed.
  */
 private suspend fun readAnswer(address: InetSocketAddress, newSocket: () -> Socket): ByteArray? =
-    suspendCancellableCoroutine { waiter ->
-        waiter.resume(
-            try {
-                newSocket().use { socket ->
-                    waiter.invokeOnCancellation { runCatching { socket.close() } }
-                    socket.connect(address, 1_000)
-                    socket.readAll().takeIf { it.isNotEmpty() }
-                }
-            } catch (_: IOException) {
-                null
-            },
-        )
+    try {
+        newSocket().useUntilCancelled { socket ->
+            socket.connect(address, CONNECT_MS)
+            socket.readAll().takeIf { it.isNotEmpty() }
+        }
+    } catch (_: IOException) {
+        null
     }
 
 /** Also what came before the connection broke. It stops at [MOST_BYTES], and a list that is cut can not be read. */

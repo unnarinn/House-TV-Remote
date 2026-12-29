@@ -35,9 +35,6 @@ private const val JUMP = 2L
 
 private const val PING_MS = 5_000L
 
-/** Far above any real message. */
-private const val MAX_MESSAGE = 1 shl 20
-
 /**
  * A video on a TV: the address of its [app] there, and the [session] it plays in. [title] is empty when the TV does not
  * say it, and [length] is 0 for a video without an end, such as a live channel.

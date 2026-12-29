@@ -144,7 +144,7 @@ class FakeTv(private val pingMs: Long, private val identity: Identity = Identity
 
     private fun pair(socket: Socket) {
         val tls = tls(socket) {}
-        val phone = tls.session.peerCertificates[0] as X509Certificate
+        val phone = tls.peerCertificate
         fun answer(message: PairingMessage) =
             tls.outputStream.writeFrame(message.copy(protocol_version = 2, status = 200).encode())
         while (true) {

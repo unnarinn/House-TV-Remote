@@ -5,7 +5,6 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.security.cert.X509Certificate
 import java.util.concurrent.LinkedBlockingQueue
 import javax.net.ssl.SSLSocket
 import kotlin.concurrent.thread
@@ -296,8 +295,8 @@ private constructor(
                 }
                 Thread.sleep(SETTLE_MS)
                 tls.soTimeout = 0
-                val certificate = tls.session.peerCertificates[0] as X509Certificate
-                TlsLink(tls, features, model, screenOn, volume, certificate.inputLinks(), address.address, newSocket)
+                val inputLinks = tls.peerCertificate.inputLinks()
+                TlsLink(tls, features, model, screenOn, volume, inputLinks, address.address, newSocket)
             } catch (e: Exception) {
                 socket.close()
                 throw when {

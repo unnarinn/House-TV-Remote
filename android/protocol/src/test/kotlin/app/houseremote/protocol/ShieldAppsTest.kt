@@ -2,6 +2,7 @@ package app.houseremote.protocol
 
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.SequenceInputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -38,6 +39,9 @@ private class FakeShield(private val apps: List<ListedApp>) : AutoCloseable {
 
     /** Turns down an unknown certificate while encryption starts, instead of giving it no access. */
     @Volatile var strict = false
+
+    /** Answers the right code with something else than a key and a certificate. */
+    @Volatile var givesRubbish = false
 
     init {
         thread(isDaemon = true) {
@@ -91,6 +95,7 @@ private class FakeShield(private val apps: List<ListedApp>) : AutoCloseable {
                     val typed = TypedCode.ADAPTER.decode(asked!!.body)
                     val answer =
                         if (typed.code != code || typed.phone.isEmpty()) CodeAnswer(result = 2)
+                        else if (givesRubbish) CodeAnswer(1, "no key".encodeUtf8(), "no certificate".encodeUtf8())
                         else {
                             val issued = Identity.create()
                             known += issued.certificate.keyHash()
@@ -169,6 +174,12 @@ class ShieldAppsTest {
     }
 
     @Test
+    fun `a pass that cannot be read is an error like a broken connection`() {
+        shield.givesRubbish = true
+        assertThrows(IOException::class.java) { pairedPhone() }
+    }
+
+    @Test
     fun `lists each app of the home screen once, and starts one`() {
         visit(pairedPhone()) {
             val apps = list()
@@ -193,5 +204,15 @@ class ShieldAppsTest {
                 EnvelopeReader(SequenceInputStream(Collections.enumeration(pieces.map(::ByteArrayInputStream))))
             assertEquals("cut at $cut", listOf(short, short, long), List(3) { reader.read() })
         }
+    }
+
+    @Test
+    fun `a message that goes on forever is given up`() {
+        val zeros =
+            object : InputStream() {
+                override fun read() = 0
+            }
+        val start = ByteArrayInputStream(Envelope(size = Int.MAX_VALUE).encode())
+        assertThrows(IOException::class.java) { EnvelopeReader(SequenceInputStream(start, zeros)).read() }
     }
 }
