@@ -225,8 +225,17 @@ class GoogleTvAppsTest {
     private fun TestScope.show(end: End, last: SavedApps?) {
         denLink.willAnswer(end)
         if (last != null) lists[den] = last
-        backgroundScope.launch { apps.show(Panel.Apps(den, emptyList()), last) }
+        backgroundScope.launch { apps.show(Panel.Apps(den, emptyList()), last, under = panel.value) }
         runCurrent()
+    }
+
+    @Test
+    fun `apps that come after something else was opened stay away, and the TV is not asked`() = test {
+        shows(denLink, LAUNCHER)
+        panel.value = Panel.Cards
+        apps.show(Panel.Apps(den, emptyList()), given.toSave(), under = null)
+        assertEquals(Panel.Cards, panel.value)
+        assertEquals(emptyList<String>(), denLink.links())
     }
 
     @Test
@@ -298,7 +307,7 @@ class GoogleTvAppsTest {
                 bedroomLink.tv.closed()
                 advanceTimeBy(5_000) // the next try is half a minute away
             }
-            apps.show(sheet, last)
+            apps.show(sheet, last, under = panel.value)
             assertEquals(sheet.copy(failed = isAway), panel.value)
             assertEquals(emptyList<String>(), bedroomLink.links())
         }

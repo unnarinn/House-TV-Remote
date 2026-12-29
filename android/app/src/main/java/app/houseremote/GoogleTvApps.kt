@@ -55,12 +55,14 @@ class GoogleTvApps(
     private val wanted = ConcurrentHashMap.newKeySet<Tv>()
 
     /**
-     * Shows the apps of the TV of [empty], which has none yet: those that it had [last], or the known ones. What has
-     * changed is put in when the TV answers. It is not asked when that [mayPause] what is playing there.
+     * Shows the apps of the TV of [empty], which has none yet: those that it had [last], or the known ones. Does
+     * nothing when something else than [under] is open by now. What has changed is put in when the TV answers. It is
+     * not asked when that [mayPause] what is playing there.
      */
-    suspend fun show(empty: Panel.Apps, last: SavedApps?) {
+    suspend fun show(empty: Panel.Apps, last: SavedApps?, under: Panel?) {
         val tv = empty.tv
-        panel.value = empty.copy(apps = last?.apps ?: known(), onlyKnown = last == null)
+        val sheet = empty.copy(apps = last?.apps ?: known(), onlyKnown = last == null)
+        if (!panel.compareAndSet(under, sheet)) return
         if (last == null && tv !in wanted) return
         val isThere =
             if (last != null && mayPause(tv, last)) tv.connection.isReached.value

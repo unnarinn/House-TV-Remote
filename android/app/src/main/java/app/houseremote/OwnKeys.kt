@@ -103,20 +103,20 @@ fun SavedTv.withoutBar() =
         spots = spots.map { if (it.press?.isPhones == true) it.copy(press = null) else it },
     )
 
-/** The keys for [gone] leave the spots of the others with it. */
-fun List<Tv>.without(gone: Tv) =
-    (this - gone).onEach { it.changeKeys { key -> key.takeIf { gone.saved.key != it.tv } } }
+/** The TV with the key hash [gone] is no longer there, and its keys leave the others' remotes with it. */
+fun SavedTv.withoutKeysFor(gone: String) = changeKeys { key -> key.takeIf { it.tv != gone } }
 
-/** [new] is [inPlaceOf] after a reset, so the keys for that, also those on its own remote, are for [new]. */
-fun List<Tv>.with(new: Tv, inPlaceOf: Tv) = map {
-    if (it === inPlaceOf) new else it
+/** A TV has another key hash after a reset. The keys that were for it stay for it. */
+fun SavedTv.withKeysMoved(from: String, to: String) = changeKeys { key ->
+    if (key.tv == from) key.copy(tv = to) else key
 }
-    .onEach { it.changeKeys { key -> if (key.tv == inPlaceOf.saved.key) key.copy(tv = new.saved.key) else key } }
 
-private fun Tv.changeKeys(change: (OwnKey) -> OwnKey?) {
-    saved =
-        saved.copy(
-            spots = saved.spots.map { Spot(it.press?.let(change), it.long?.let(change)) },
-            favorites = saved.favorites.run { copy(keys = keys.map { it?.let(change) }) },
-        )
-}
+/** This TV after a reset, with its new [key] hash. The keys on its own remote stay for it. */
+fun SavedTv.afterReset(key: String, host: String) =
+    copy(key = key, host = host).withKeysMoved(from = this.key, to = key)
+
+private fun SavedTv.changeKeys(change: (OwnKey) -> OwnKey?) =
+    copy(
+        spots = spots.map { Spot(it.press?.let(change), it.long?.let(change)) },
+        favorites = favorites.copy(keys = favorites.keys.map { it?.let(change) }),
+    )

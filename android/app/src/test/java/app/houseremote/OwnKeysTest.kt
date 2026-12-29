@@ -2,14 +2,9 @@ package app.houseremote
 
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.TvApp
-import app.houseremote.protocol.TvConnection
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class OwnKeysTest {
 
     private val input = OwnKey("tv", Code.INPUT)
@@ -44,39 +39,27 @@ class OwnKeysTest {
         assertEquals(Hold.Repeat, Spot(OwnKey("tv", Code.QUIETER)).hold)
     }
 
-    private fun TestScope.tv(key: String, vararg spots: Spot) =
-        Tv(
-            SavedTv(key, key, "", null, 0, spots = spots.toList()),
-            TvConnection(backgroundScope, { 0 }) { error("") },
-            neverAsked(),
-            "",
-        )
+    private fun saved(vararg spots: Spot) = SavedTv("tv", "tv", "", null, 0, spots = spots.toList())
 
     @Test
-    fun `the keys for a TV leave with it`() = runTest {
-        val shield = tv("shield", Spot(input, settings), Spot(netflix))
-        val gone = tv("tv")
-        assertEquals(listOf(shield), listOf(shield, gone).without(gone))
-        assertEquals(listOf(Spot(long = settings), Spot()), shield.saved.spots)
+    fun `the keys for a TV leave with it, and those for others stay`() {
+        val before = saved(Spot(input, settings), Spot(netflix)).copy(favorites = Favorites().with(netflix, 1))
+        val after = before.withoutKeysFor("tv")
+        assertEquals(listOf(Spot(long = settings), Spot()), after.spots)
+        assertEquals(Favorites(), after.favorites)
     }
 
     @Test
-    fun `the keys for a TV that was reset are for it again, also those on its own remote`() = runTest {
-        val shield = tv("shield", Spot(input, settings), Spot(netflix))
-        val reset = tv("tv", Spot(input, settings))
-        reset.saved = reset.saved.copy(favorites = Favorites().with(netflix, 1))
-        val new = tv("new", *reset.saved.spots.toTypedArray())
-        new.saved = new.saved.copy(favorites = reset.saved.favorites)
-        assertEquals(listOf(shield, new), listOf(shield, reset).with(new, inPlaceOf = reset))
-        assertEquals(listOf(Spot(input.copy(tv = "new"), settings), Spot(netflix.copy(tv = "new"))), shield.saved.spots)
-        assertEquals(listOf(Spot(input.copy(tv = "new"), settings)), new.saved.spots)
-        assertEquals(Favorites().with(netflix.copy(tv = "new"), 1), new.saved.favorites)
+    fun `the keys for a TV that was reset are for it again, also on its own remote, and those for others stay`() {
+        val before = saved(Spot(input, settings), Spot(netflix)).copy(favorites = Favorites().with(netflix, 1))
+        val after = before.afterReset(key = "new", host = "")
+        assertEquals("new", after.key)
+        assertEquals(listOf(Spot(input.copy(tv = "new"), settings), Spot(netflix.copy(tv = "new"))), after.spots)
+        assertEquals(Favorites().with(netflix.copy(tv = "new"), 1), after.favorites)
     }
 
     private val keyboard = Spot(OwnKey("tv", Code.KEYBOARD))
     private val apps = Spot(OwnKey("tv", Code.APPS))
-
-    private fun saved(vararg spots: Spot) = SavedTv("tv", "tv", "", null, 0, spots = spots.toList())
 
     @Test
     fun `Keyboard and Apps take the empty spots under the D-pad, and leave them with the favorites bar`() {
