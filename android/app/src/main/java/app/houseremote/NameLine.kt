@@ -88,7 +88,7 @@ fun Modifier.nameLine(
                 if (narrow > 0f) drawRect(greySeek, Offset(0f, top), line, left * narrow)
             }
             drawRect(colorLine, Offset(0f, top), line, left * (1 - there))
-            if (there > 0f) position(middle, left * there)
+            if (there > 0f) position(middle, there, left)
             if (part == 0f) return@onDrawBehind
 
             val high = Sizes.nameLight.toPx()

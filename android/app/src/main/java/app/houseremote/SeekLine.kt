@@ -26,6 +26,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -235,8 +236,9 @@ class SeekLook(
 fun seekLook(tv: Tv?, color: TvColor, isCovered: Boolean, onJump: (Tv, Video, Long) -> Unit): SeekLook =
     key(tv) {
         val look = LocalLook.current
+        val jump by rememberUpdatedState(onJump)
         val seek = remember {
-            Seek(SystemClock::elapsedRealtime) { video, position -> if (tv != null) onJump(tv, video, position) }
+            Seek(SystemClock::elapsedRealtime) { video, position -> if (tv != null) jump(tv, video, position) }
         }
         val pixels = with(LocalDensity.current) { (Sizes.widest - (Sizes.side + Sizes.besideSeek) * 2).toPx() }
         if (tv != null) LaunchedEffect(seek, pixels) { seek.follow(tv.nowPlaying.playing, pixels) }
@@ -264,13 +266,13 @@ fun seekLook(tv: Tv?, color: TvColor, isCovered: Boolean, onJump: (Tv, Video, Lo
 /**
  * Draws the played part of the line and the dot at its end, which is a pause sign while the video is paused. Between
  * the two halves of that sign, the [screen] shows. [light] is as for [DrawScope.light]. What comes back is told how far
- * down the middle of the line is, and how strong all of it.
+ * down the middle of the line is, how much of the position is there, and how strong the whole line is.
  */
 fun CacheDrawScope.position(
     look: SeekLook,
     light: Brush,
     screen: Color,
-): DrawScope.(Float, Float) -> Unit {
+): DrawScope.(middle: Float, there: Float, strength: Float) -> Unit {
     val start = Sizes.besideSeek.toPx()
     val width = size.width - 2 * start
     // It gets its colour when it is drawn, so that another one makes no new gradient.
@@ -281,7 +283,8 @@ fun CacheDrawScope.position(
             endX = start + Sizes.seekStart.toPx(),
         )
     val bar = Path()
-    return { middle, alpha ->
+    return { middle, there, strength ->
+        val alpha = there * strength
         val pull = look.pull
         val pause = look.pause
         val end = Offset(start + width * look.seek.part, middle)
@@ -304,7 +307,8 @@ fun CacheDrawScope.position(
             bar.addRoundRect(
                 RoundRect(half, topLeft = inner, topRight = outer, bottomRight = outer, bottomLeft = inner),
             )
-            drawRect(screen, Offset(end.x - gap / 2, middle - thick / 2), Size(gap, thick), alpha)
+            // Not with the strength of the line, which would leave some of it in the gap.
+            drawRect(screen, Offset(end.x - gap / 2, middle - thick / 2), Size(gap, thick), there)
             drawPath(bar, look.dot, alpha)
             scale(-1f, 1f, end) { drawPath(bar, look.dot, alpha) }
         }

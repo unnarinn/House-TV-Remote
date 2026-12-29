@@ -409,7 +409,12 @@ private fun NothingToTypeIn(touches: Int, hasField: Boolean) {
     }
     AnimatedVisibility(isShown && !hasField, enter = fadeIn(tween(120)), exit = fadeOut()) {
         Box(Modifier.height(Sizes.volume).semantics { liveRegion = LiveRegionMode.Polite }, Alignment.Center) {
-            Words(stringResource(R.string.no_text_field), Type.sheetText, LocalLook.current.quiet)
+            Words(
+                stringResource(R.string.no_text_field),
+                Type.sheetText,
+                LocalLook.current.quiet,
+                least = with(LocalDensity.current) { Sizes.leastWords.toSp() },
+            )
         }
     }
 }

@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -73,12 +74,14 @@ private fun barShape(isFirst: Boolean, isLast: Boolean): Shape {
 @Composable
 fun FavoritesBar(tv: Tv, scale: Float, greys: Greys, look: SpotLook, card: () -> Float, breath: () -> Float) {
     val size = tv.saved.favorites.size
+    // It shrinks with the bar, but not to less than the icon of a key.
+    val appIcon = (Sizes.barAppIcon * scale).coerceAtLeast(Sizes.barIcon)
     Row(
         Modifier.onPlaced { look.places?.barIsAt(it) }.fillMaxWidth().height(Sizes.bar * scale).breathing(breath),
         Arrangement.spacedBy(Sizes.barGap),
     ) {
         for (index in 0 until size) key(tv, index) {
-            Favorite(tv, index, barShape(index == 0, index == size - 1), greys, look, card)
+            Favorite(tv, index, barShape(index == 0, index == size - 1), appIcon, greys, look, card)
         }
     }
 }
@@ -88,6 +91,7 @@ private fun RowScope.Favorite(
     tv: Tv,
     index: Int,
     shape: Shape,
+    appIcon: Dp,
     greys: Greys,
     bar: SpotLook,
     card: () -> Float,
@@ -114,7 +118,7 @@ private fun RowScope.Favorite(
                 .clip(shape)
                 // On a card, an empty place has only its line.
                 .drawBehind { drawRect(greys.button, alpha = if (key == null) 1 - card() else 1f) },
-            Color.Transparent,
+            greys.pressedRound.copy(alpha = 0f),
             greys.pressedRound,
             corner = 0.dp,
             pressedCorner = 0.dp,
@@ -124,7 +128,7 @@ private fun RowScope.Favorite(
             Box(Modifier.growing(key), Alignment.Center) {
                 val color = if (pressed) greys.pressedIcon else greys.icon
                 if (key == null) Icon(R.drawable.add, Sizes.emptyBarIcon, if (isBeingFilled) plain else look.quiet)
-                else FavoriteSign(key, tv.saved.favorites.size, color, greys.logo)
+                else FavoriteSign(key, tv.saved.favorites.size, appIcon, color, greys.logo)
             }
         }
     }
@@ -132,9 +136,9 @@ private fun RowScope.Favorite(
 
 /** The icon of an app, or its name when it has none, and the icon of a key or its sign. */
 @Composable
-private fun FavoriteSign(key: OwnKey, places: Int, color: Color, logo: Float) {
+private fun FavoriteSign(key: OwnKey, places: Int, appIcon: Dp, color: Color, logo: Float) {
     if (key.app != null)
-        return AppIcon(key.app.id, Sizes.barAppIcon, strength = logo) {
+        return AppIcon(key.app.id, appIcon, strength = logo) {
             BarWords(key.app.name, Type.barName(places), color)
         }
     key.known.icon?.let {
