@@ -30,7 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +60,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.Status
 
@@ -107,10 +107,10 @@ fun TvMenu(remotes: Remotes, open: Boolean, modifier: Modifier = Modifier, onPre
 @Composable
 private fun ColumnScope.Rows(remotes: Remotes, onPressed: (Boolean) -> Unit) {
     val look = LocalLook.current
-    val tvs by remotes.tvs.collectAsState()
-    val current by remotes.current.collectAsState()
-    val found by remotes.found.collectAsState()
-    val problem = (remotes.panel.collectAsState().value as? Panel.Menu)?.problem
+    val tvs by remotes.tvs.collectAsStateWithLifecycle()
+    val current by remotes.current.collectAsStateWithLifecycle()
+    val found by remotes.found.collectAsStateWithLifecycle()
+    val problem = (remotes.panel.collectAsStateWithLifecycle().value as? Panel.Menu)?.problem
     val new = found.filter { one -> tvs.none { it.saved.looksLike(one) } }
     val newShown = new.isNotEmpty() || tvs.isEmpty()
     var last by remember { mutableStateOf(new) }
@@ -122,7 +122,7 @@ private fun ColumnScope.Rows(remotes: Remotes, onPressed: (Boolean) -> Unit) {
     if (tvs.isNotEmpty())
         Block(top = OUTSIDE, bottom = if (newShown) INSIDE else OUTSIDE) {
             for (tv in tvs) {
-                val status by tv.connection.status.collectAsState()
+                val status by tv.connection.status.collectKeyed()
                 val color = look.of(tv.saved).plain
                 val held = look.of(tv.saved).held
                 val under = if (problem != null && tv.isMeantBy(problem.tv)) wrong else status.word()
@@ -174,8 +174,8 @@ private fun ColumnScope.Rows(remotes: Remotes, onPressed: (Boolean) -> Unit) {
 @Composable
 private fun NoneYet(remotes: Remotes) {
     val look = LocalLook.current
-    val hasWifi by remotes.hasWifi.collectAsState()
-    val hasSearchedLong by remotes.hasSearchedLong.collectAsState()
+    val hasWifi by remotes.hasWifi.collectAsStateWithLifecycle()
+    val hasSearchedLong by remotes.hasSearchedLong.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxWidth().heightIn(min = Sizes.row), Alignment.Center) {
         when {
             !hasWifi -> Words(stringResource(R.string.no_wifi), Type.sheetText, { look.quiet })
@@ -281,6 +281,7 @@ fun RoundLight(
                         radius,
                     )
                 val onlyTheEdge = Paint().apply { blendMode = BlendMode.DstIn }
+                val edgeLine = Stroke(2 * width) // half of it is outside and cut off
                 onDrawBehind {
                     repeat(DOTS) { i ->
                         // Backwards along the edge, because Compose draws that counterclockwise.
@@ -289,8 +290,7 @@ fun RoundLight(
                     }
                     drawIntoCanvas { canvas ->
                         canvas.saveLayer(size.toRect(), onlyTheEdge)
-                        // Half of the line is outside and cut off.
-                        drawPath(edge, Color.Black, style = Stroke(2 * width))
+                        drawPath(edge, Color.Black, style = edgeLine)
                         canvas.restore()
                     }
                 }

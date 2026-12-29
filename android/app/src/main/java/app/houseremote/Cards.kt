@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -55,6 +54,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.util.lerp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.houseremote.protocol.Status
 import kotlin.math.abs
 import kotlin.math.sign
@@ -164,8 +164,8 @@ fun Cards(
     onAppSettings: (Rect) -> Unit,
     places: (Tv) -> CardPlaces,
 ) {
-    val tvs by remotes.tvs.collectAsState()
-    val current by remotes.current.collectAsState()
+    val tvs by remotes.tvs.collectAsStateWithLifecycle()
+    val current by remotes.current.collectAsStateWithLifecycle()
     val here = tvs.indexOf(current).coerceAtLeast(0)
     var middle by remember { mutableFloatStateOf(here.toFloat()) }
     var isDragged by remember { mutableStateOf(false) }
@@ -257,7 +257,7 @@ private fun Card(
     val strength by animateFloatAsState(if (isMiddle) 1f else rest, tween(300), label = "strength")
     val edge = if (isMiddle) look.of(tv.saved).edge else look.cardLine
     val line by animateColorAsState(edge, tween(300), label = "edge")
-    val status by tv.connection.status.collectAsState()
+    val status by tv.connection.status.collectKeyed()
     val label = listOfNotNull(tv.name, status.word()).joinToString()
     val spots =
         SpotLook(
@@ -324,7 +324,7 @@ private fun Buttons(
                 enter = fade + scaleIn(tween(350, delayMillis = 250, easing = Bounce), .6f),
                 exit = gone,
             ) {
-                val status by tv.connection.status.collectAsState()
+                val status by tv.connection.status.collectKeyed()
                 val isConnected = status == Status.Connected
                 val color = look.of(tv.saved)
                 val surface by

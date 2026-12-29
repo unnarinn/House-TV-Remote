@@ -37,7 +37,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -45,7 +44,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,12 +65,17 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.offset
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.Status
 import app.houseremote.protocol.Volume
 import app.houseremote.protocol.VolumeStep
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.launch
 
 /** Android's key codes, which the TV uses too. */
 object Code {
@@ -119,13 +125,13 @@ class VolumeTouch {
 /** [volumeTouch] is the last one, or null before the first. */
 @Composable
 fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
-    val current by remotes.current.collectAsState()
-    val tvs by remotes.tvs.collectAsState()
-    val panel by remotes.panel.collectAsState()
+    val current by remotes.current.collectAsStateWithLifecycle()
+    val tvs by remotes.tvs.collectAsStateWithLifecycle()
+    val panel by remotes.panel.collectAsStateWithLifecycle()
     val isZoomedOut = panel.isZoomedOut
     val connection = current?.connection
-    val open = key(connection) { connection?.field?.collectAsState()?.value }
-    val wantsKeyboard = key(connection) { connection?.wantsKeyboard?.collectAsState()?.value } == true
+    val open = connection?.field?.collectKeyed()?.value
+    val wantsKeyboard = connection?.wantsKeyboard?.collectKeyed()?.value == true
     val field = open.takeIf { wantsKeyboard && panel == null }
     var inVain by remember(connection) { mutableIntStateOf(0) } // touches on Keyboard with nothing to type in
 
@@ -140,17 +146,16 @@ fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
         var sheet by remember { mutableFloatStateOf(0f) }
         val cardPlaces = remember { mutableMapOf<Tv, CardPlaces>() }
         fun placesOf(tv: Tv) = cardPlaces.getOrPut(tv, ::CardPlaces)
-        val lowest = current?.let(::placesOf)?.endFor(panel)
-        val up by
-            animateFloatAsState(
-                when {
-                    lowest != null -> upOver(sheet, lowest)
-                    panel is Panel.RemoteSettings -> CardParts.UP_MORE
-                    else -> 0f
-                },
-                tween(400, easing = Settle),
-                label = "up",
-            )
+        // Made here, because cardsUp reads the aim in a snapshotFlow, where making the state of a CardPlaces throws.
+        val places = current?.let(::placesOf)
+        val up by cardsUp {
+            val lowest = places?.endFor(panel)
+            when {
+                lowest != null -> upOver(sheet, lowest)
+                panel is Panel.RemoteSettings -> CardParts.UP_MORE
+                else -> 0f
+            }
+        }
         // The card comes over the remote, which is at the same place, and is gone at once on the way back.
         val card by
             animateFloatAsState(if (isZoomedOut) 1f else 0f, if (isZoomedOut) tween(200) else snap(), label = "card")
@@ -158,7 +163,7 @@ fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
         var headHeight by remember { mutableIntStateOf(0) }
         var appSettingsButton by remember { mutableStateOf(Rect.Zero) }
         val onKeyboard: () -> Unit = {
-            if (open != null) connection?.showKeyboard(true)
+            if (open != null) connection.showKeyboard(true)
             else if (connection?.status?.value == Status.Connected) inVain++
         }
         val actions = actions(remotes, current, onKeyboard, onSelectorPressed = { held = it && current != null })
@@ -199,8 +204,8 @@ fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
                     current?.let { tv ->
                         // With the key, nothing of the TV before this one stays on the bar.
                         key(tv) {
-                            val volume by tv.connection.volume.collectAsState()
-                            val step by tv.connection.volumeStep.collectAsState()
+                            val volume by tv.connection.volume.collectAsStateWithLifecycle()
+                            val step by tv.connection.volumeStep.collectAsStateWithLifecycle()
                             val color = look.of(tv.saved).plain
                             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                                 VolumeBar(volume, step, status == Status.Connected, color, volumeTouch)
@@ -209,13 +214,11 @@ fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
                         }
                     }
                 }
-                val underLine =
-                    with(LocalDensity.current) { headHeight.toDp() } + Sizes.edge + Sizes.toLine + Sizes.line
                 Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
                     TvMenu(
                         remotes,
                         panel is Panel.Menu,
-                        Modifier.insideTheBars().padding(top = underLine + Sizes.menuTop),
+                        Modifier.insideTheBars().underHead { headHeight },
                     ) {
                         held = it
                     }
@@ -341,6 +344,34 @@ private fun remoteSize(isZoomedOut: Boolean, held: Boolean): State<Float> {
         size.animateTo(aim, movement)
     }
     return size.asState()
+}
+
+/**
+ * How much further up the cards stand for the sheet: always on the way to [aim]. That changes in every frame while the
+ * sheet grows or the favorites bar moves, so it is read here and not while composing.
+ */
+@Composable
+private fun cardsUp(aim: () -> Float): State<Float> {
+    val up = remember { Animatable(aim()) }
+    val newest by rememberUpdatedState(aim)
+    LaunchedEffect(Unit) {
+        // Each movement takes over from the one before while that still runs. If that was stopped first, as
+        // collectLatest does, the cards would stand still for as long as the aim changes.
+        snapshotFlow { newest() }
+            .dropWhile { it == up.value } // where they start: a movement to there would ask for frames for nothing
+            .collect { launch { up.animateTo(it, tween(400, easing = Settle)) } }
+    }
+    return up.asState()
+}
+
+/**
+ * Where the menu stands, under the top row and its line. [head] is how high that row is, which is read while measuring,
+ * so that another height does not compose the screen again.
+ */
+private fun Modifier.underHead(head: () -> Int) = layout { measurable, constraints ->
+    val top = head() + (Sizes.edge + Sizes.toLine + Sizes.line + Sizes.menuTop).roundToPx()
+    val placeable = measurable.measure(constraints.offset(vertical = -top))
+    layout(placeable.width, constraints.constrainHeight(placeable.height + top)) { placeable.place(0, top) }
 }
 
 /**

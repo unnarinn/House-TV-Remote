@@ -49,6 +49,7 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.foundation)
     implementation(libs.activity.compose)
+    implementation(libs.lifecycle.runtime.compose)
     lintChecks(libs.compose.lints)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.json)

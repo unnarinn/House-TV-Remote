@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -63,7 +64,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.lerp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.withContext
 
 /** Where the row of colours begins on the colour wheel. */
 private const val FIRST_HUE = 200
@@ -230,33 +233,48 @@ fun AppSettings(panel: Panel.AppSettings?, button: Rect, remotes: Remotes) {
     }
 }
 
+/** What each licence covers, and the file with its text. */
+private val LicenceFiles =
+    mapOf(
+        R.string.licence_apache to R.raw.apache,
+        R.string.licence_bouncy_castle to R.raw.bouncy_castle,
+        R.string.licence_ofl to R.raw.ofl,
+    )
+
+/** The files are not read on the main thread, so the page is empty for a moment as it fades in. */
 @Composable
-private fun ColumnScope.Licences() =
+private fun ColumnScope.Licences() {
+    val resources = LocalResources.current
+    fun read(@RawRes file: Int) = resources.openRawResource(file).bufferedReader().use { it.readText() }.unwrapped()
+    val texts by
+        produceState(emptyMap<Int, String>()) {
+            value = withContext(Dispatchers.IO) { LicenceFiles.mapValues { read(it.value) } }
+        }
+    if (texts.isEmpty()) return // an empty column would forget how far it was scrolled before the screen was made anew
     Column(
         Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Sizes.nameSide),
         Arrangement.spacedBy(Sizes.licenceGap),
     ) {
-        Licence(stringResource(R.string.licence_apache), R.raw.apache)
-        Licence(stringResource(R.string.licence_bouncy_castle), R.raw.bouncy_castle)
-        Licence(stringResource(R.string.licence_ofl), R.raw.ofl)
+        for ((covers, text) in texts) Licence(stringResource(covers), text)
     }
+}
 
 @Composable
-private fun Licence(covers: String, @RawRes file: Int) {
+private fun Licence(covers: String, text: String) {
     val look = LocalLook.current
-    val resources = LocalResources.current
-    val text = remember(file) { resources.openRawResource(file).bufferedReader().use { it.readText() }.unwrapped() }
     Column(verticalArrangement = Arrangement.spacedBy(Sizes.underName)) {
         Words(covers, Type.setting, { look.ink }, lines = Int.MAX_VALUE)
         Words(text, Type.licence, { look.quiet }, lines = Int.MAX_VALUE)
     }
 }
 
+private val EmptyLines = Regex("""\n\s*\n""")
+private val DrawnLine = Regex("-{5,}")
+private val LineBreak = Regex("""\s*\n\s*""")
+
 /** The files break their lines for a wide screen. Only the empty lines between their parts are kept. */
 private fun String.unwrapped() =
-    split(Regex("""\n\s*\n""")).joinToString("\n\n") { part ->
-        part.replace(Regex("-{5,}"), "").trim().replace(Regex("""\s*\n\s*"""), " ")
-    }
+    split(EmptyLines).joinToString("\n\n") { part -> part.replace(DrawnLine, "").trim().replace(LineBreak, " ") }
 
 /** A part of the way from [button] to the whole screen. */
 private class Opening(private val button: Rect, private val part: Float) : Shape {

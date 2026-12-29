@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
@@ -57,8 +58,10 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -343,5 +346,17 @@ fun Words(
         maxLines = lines,
         overflow = TextOverflow.Ellipsis,
         color = color,
-        autoSize = if (least < style.fontSize) TextAutoSize.StepBased(least, style.fontSize) else null,
+        autoSize = if (least < style.fontSize) Shrinking(style.fontSize, least) else null,
     )
+
+/**
+ * The biggest size from [most] down to [least] that fits. The library's search lays a text out several times, also one
+ * that fits at [most], as nearly all do.
+ */
+private data class Shrinking(private val most: TextUnit, private val least: TextUnit) : TextAutoSize {
+    private val search = TextAutoSize.StepBased(least, most)
+
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        if (performLayout(constraints, text, most).hasVisualOverflow) with(search) { getFontSize(constraints, text) }
+        else most
+}
