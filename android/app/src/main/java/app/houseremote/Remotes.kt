@@ -675,7 +675,7 @@ class Remotes(private val context: Context) {
                 if (known == null && !isAskedFor) return@launch
                 val before = empty.copy(apps = known?.apps.orEmpty(), pass = known?.pass)
                 openPanel.value = if (known != null) before else Panel.Code(tv.toPair(), forApps = true, place = place)
-                onShield(before) { pass ->
+                onShield(before, mayAsk = isAskedFor) { pass ->
                     val apps = list()
                     saved.save(tv.saved, SavedApps(pass, apps))
                     follow(before.copy(apps = apps, pass = pass), before)
@@ -729,8 +729,15 @@ class Remotes(private val context: Context) {
         openPanel.value = panel
     }
 
-    /** Does [work] on the Shield of [panel]. When it does not know this phone, a code has to be typed first. */
-    private suspend fun onShield(panel: Panel.Apps, work: suspend ShieldApps.(ShieldPass) -> Unit) {
+    /**
+     * Does [work] on the Shield of [panel]. When it does not know this phone, a code has to be typed first. Without
+     * [mayAsk] nothing happens then.
+     */
+    private suspend fun onShield(
+        panel: Panel.Apps,
+        mayAsk: Boolean = true,
+        work: suspend ShieldApps.(ShieldPass) -> Unit,
+    ) {
         val address = InetSocketAddress(panel.tv.host, SHIELD_APPS_PORT)
         var pass = panel.pass
         var isDone = false
@@ -749,7 +756,8 @@ class Remotes(private val context: Context) {
                             shield.work(known)
                             isDone = true
                         }
-                        else -> pass = null
+                        mayAsk -> pass = null
+                        else -> isDone = true
                     }
                 }
             }

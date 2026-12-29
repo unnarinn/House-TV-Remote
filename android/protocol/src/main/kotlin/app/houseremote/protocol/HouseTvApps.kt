@@ -98,7 +98,7 @@ class ListApps internal constructor(internal val port: Int, private val key: Byt
             val nonce = GCMParameterSpec(TAG_BITS, answer, 0, NONCE_BYTES)
             cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key.toByteArray(), "AES"), nonce)
             val list = cipher.doFinal(answer, NONCE_BYTES, answer.size - NONCE_BYTES)
-            AppList.ADAPTER.decode(list).apps.sortedBy { it.name.lowercase() }
+            AppList.ADAPTER.decode(list).apps.byName { it.name }
         } catch (_: GeneralSecurityException) {
             null
         } catch (_: IOException) {
