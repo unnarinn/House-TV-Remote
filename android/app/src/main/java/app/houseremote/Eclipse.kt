@@ -39,6 +39,22 @@ private const val STILL = .35f
 /** How much of the light is left on a TV that is off. */
 private const val MUTED = .35f
 
+/** How strong the light behind Select is in silence, and with a loud voice. */
+private const val QUIET_GLOW = .19f
+private const val LOUD_GLOW = .5f
+
+/** How far the middle of each light is from that of Select, in the units of [DialParts]. */
+private const val QUIET_AWAY = 5f
+private const val LOUD_AWAY = 14f
+
+/**
+ * Where a light begins to fade, which is under Select, how far it reaches in silence, and how much further with a loud
+ * voice. All three are in the units of [DialParts].
+ */
+private const val FADES_FROM = DialParts.SELECT_WITH_GAP / 2f - 16
+private const val QUIET_REACH = 90f
+private const val REACH_MORE = 74f
+
 /** One of the lights behind Select. It goes round by [speed], from [start], and reaches out by its share [reach]. */
 private class Lamp(val speed: Float, val start: Float, val reach: Float)
 
@@ -119,12 +135,12 @@ fun DrawScope.drawGlow(eclipse: Eclipse) {
     val voice = eclipse.voice ?: return
     if (eclipse.cover == 0f) return
     val unit = size.width / DialParts.WIDTH
-    val strength = .42f * (.45f + .75f * eclipse.level) * eclipse.cover * voice.strength
+    val strength = lerp(QUIET_GLOW, LOUD_GLOW, eclipse.level) * eclipse.cover * voice.strength
     for (lamp in Lamps) {
         val angle = lamp.start + lamp.speed * eclipse.seconds
-        val middle = size.center + Offset(cos(angle), sin(angle)) * ((5 + 9 * eclipse.level) * unit)
-        val inner = (DialParts.SELECT_WITH_GAP / 2f - 16) * unit
-        val outer = inner + (32 + 74 * lamp.reach * eclipse.level) * unit
+        val middle = size.center + Offset(cos(angle), sin(angle)) * (lerp(QUIET_AWAY, LOUD_AWAY, eclipse.level) * unit)
+        val inner = FADES_FROM * unit
+        val outer = (QUIET_REACH + REACH_MORE * lamp.reach * eclipse.level) * unit
         val stops = Fading.map { (at, part) ->
             (inner + (outer - inner) * at) / outer to voice.color.glow.part(strength * part)
         }
@@ -139,7 +155,7 @@ fun Modifier.rim(eclipse: Eclipse) = drawWithCache {
     val line = Brush.sweepGradient(*stops.toTypedArray())
     onDrawBehind {
         if (eclipse.cover == 0f) return@onDrawBehind
-        val strength = (.6f + .4f * eclipse.level) * eclipse.cover * voice.strength
+        val strength = lerp(.6f, 1f, eclipse.level) * eclipse.cover * voice.strength
         rotate(Math.toDegrees(.7 * eclipse.seconds).toFloat()) { drawCircle(line, alpha = strength) }
     }
 }
@@ -155,6 +171,6 @@ fun Modifier.shade(eclipse: Eclipse, dark: Color) = drawWithCache {
         val ring = Stroke(radius * eclipse.cover)
         val middle = radius * (1 - eclipse.cover / 2)
         drawCircle(dark, middle, style = ring)
-        drawCircle(edge, middle, style = ring, alpha = (.2f + .3f * eclipse.level) * voice.strength)
+        drawCircle(edge, middle, style = ring, alpha = lerp(.2f, .5f, eclipse.level) * voice.strength)
     }
 }

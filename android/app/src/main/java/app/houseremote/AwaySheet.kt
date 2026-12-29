@@ -17,7 +17,7 @@ fun ColumnScope.SwitchAnyway(tv: Tv, remotes: Remotes) {
     Words(tv.name, Type.sheetTitle, { look.ink })
     Spacer(Modifier.height(Sizes.sheetTextGap))
     Words(stringResource(R.string.away), Type.sheetText, { look.quiet }, lines = 2)
-    Spacer(Modifier.height(Sizes.aboveBoxes))
+    Spacer(Modifier.height(Sizes.underText))
     val cancel = Answer(R.string.cancel) { remotes.closePanel() }
     val switch =
         Answer(R.string.switch_to_it) {

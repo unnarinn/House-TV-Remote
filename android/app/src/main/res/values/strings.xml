@@ -5,20 +5,11 @@
     <!-- What the TV calls this phone while it shows the code. %1$s is the phone's model. -->
     <string name="phone_name">House TV Remote on %1$s</string>
     <string name="add_tv">Add TV</string>
-    <string name="power">Power</string>
-    <!-- Read aloud by a screen reader; the keys themselves show icons. -->
-    <string name="up">Up</string>
-    <string name="down">Down</string>
-    <string name="left">Left</string>
-    <string name="right">Right</string>
-    <string name="select">Select</string>
-    <string name="back">Back</string>
-    <string name="home">Home</string>
-    <string name="mute">Mute</string>
+    <!-- Read aloud by a screen reader; the keys themselves show icons. The other keys have their names in keys.xml. -->
     <string name="voice">Voice</string>
     <string name="keyboard">Keyboard</string>
-    <string name="no_text_field">No text field open on the TV</string>
     <string name="apps">Apps</string>
+    <string name="no_text_field">No text field open on the TV</string>
     <!-- Read aloud, such as "Volume 4 of 15". -->
     <string name="volume">Volume %1$d of %2$d</string>
     <!-- Read aloud for the line that shows where a video is, such as "Position, 12:04 of 42:10". -->
@@ -87,6 +78,8 @@
     <!-- Between the last two names of a list. -->
     <string name="and">%1$s and %2$s</string>
     <string name="close">Close</string>
+    <!-- Leaves the licences. The TV's key has its name in keys.xml. -->
+    <string name="back">Back</string>
     <!-- Read aloud, in the order of TvHues. -->
     <string-array name="colours">
         <item>Blue</item>

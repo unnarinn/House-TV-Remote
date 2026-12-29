@@ -90,9 +90,9 @@ fun BottomSheet(
             val screen = constraints.maxHeight.toFloat()
             val highest = maxHeight * Sizes.HIGHEST_SHEET
             // The list of TVs stands at a row that is somewhere else in a window of another size, so it closes then.
-            val question = remember(shown?.javaClass, shown.place, constraints) { TvQuestion() }
+            val picker = remember(shown?.javaClass, shown.place, constraints) { TvPicker() }
             val isCovered =
-                question.asked != null ||
+                picker.asked != null ||
                     open is Panel.AddHouseTvApps ||
                     (shown as? Panel.RemoteSettings)?.asksToMove == true
 
@@ -100,7 +100,7 @@ fun BottomSheet(
             fun Sheet(spoken: String, most: Dp = Dp.Infinity, content: @Composable ColumnScope.() -> Unit) =
                 SheetSurface(spoken, most, remotes::closePanel, { onHeight(it / screen) }, isCovered, content)
 
-            CardsUnder(question)
+            CardsUnder(picker)
             when (shown) {
                 is Panel.Code -> Sheet(stringResource(R.string.enter_code)) { Scrolling { CodeEntry(shown, remotes) } }
                 is Panel.Apps -> {
@@ -108,7 +108,7 @@ fun BottomSheet(
                     Sheet(stringResource(name), highest) {
                         when (shown.place) {
                             null -> AppTiles(shown, remotes)
-                            is Place.InSpot -> AppsForSpot(shown, shown.place, remotes, question)
+                            is Place.InSpot -> AppsForSpot(shown, shown.place, remotes, picker)
                             is Place.OnBar -> KeyList(shown.place, remotes, shown)
                         }
                     }
@@ -120,13 +120,12 @@ fun BottomSheet(
                         Scrolling { RemoteSettings(shown.tv, remotes) }
                     }
                 is Panel.Keys -> Sheet(shown.place.title(), highest) { KeyList(shown.place, remotes) }
-                is Panel.SpotKeys ->
-                    Sheet(shown.place.title()) { Scrolling { SpotKeys(shown.place, remotes, question) } }
+                is Panel.SpotKeys -> Sheet(shown.place.title()) { Scrolling { SpotKeys(shown.place, remotes, picker) } }
                 null -> {}
             }
             // A window of another size starts the list anew. If it faded out instead, it would keep a row that can lie
             // below the new window, and that gives a padding less than zero, which crashes the app.
-            key(constraints) { WhichTv(question, (shown as? Panel.Apps)?.tv, remotes) }
+            key(constraints) { WhichTv(picker, (shown as? Panel.Apps)?.tv, remotes) }
             NoTouchWhileMoving()
         }
     }

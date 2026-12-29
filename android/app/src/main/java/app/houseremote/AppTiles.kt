@@ -80,7 +80,7 @@ fun ColumnScope.AppTiles(panel: Panel.Apps, remotes: Remotes) {
 fun NotAnswering() {
     val look = LocalLook.current
     Words(stringResource(R.string.not_answering), Type.sheetText, { look.quiet })
-    Spacer(Modifier.height(Sizes.underGrip))
+    Spacer(Modifier.height(Sizes.underNotAnswering))
 }
 
 /** Tiles in rows of three. */

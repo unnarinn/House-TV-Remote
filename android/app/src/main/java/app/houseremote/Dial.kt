@@ -110,10 +110,10 @@ fun Dial(
                 }
             }
         }
-        Arrow(stringResource(R.string.up), Code.UP, R.drawable.up, Alignment.TopCenter, UpPart)
-        Arrow(stringResource(R.string.down), Code.DOWN, R.drawable.down, Alignment.BottomCenter, DownPart)
-        Arrow(stringResource(R.string.left), Code.LEFT, R.drawable.left, Alignment.CenterStart, LeftPart)
-        Arrow(stringResource(R.string.right), Code.RIGHT, R.drawable.right, Alignment.CenterEnd, RightPart)
+        Arrow(stringResource(R.string.key_up), Code.UP, R.drawable.up, Alignment.TopCenter, UpPart)
+        Arrow(stringResource(R.string.key_down), Code.DOWN, R.drawable.down, Alignment.BottomCenter, DownPart)
+        Arrow(stringResource(R.string.key_left), Code.LEFT, R.drawable.left, Alignment.CenterStart, LeftPart)
+        Arrow(stringResource(R.string.key_right), Code.RIGHT, R.drawable.right, Alignment.CenterEnd, RightPart)
         Select(unit, greys, eclipse, Modifier.align(Alignment.Center)) { onKey(Code.SELECT, it) }
         val lastCircle = lastOf(circle) // what goes round while it fades away
         AnimatedVisibility(
@@ -165,7 +165,7 @@ private fun Select(unit: Dp, greys: FadingGreys, eclipse: Eclipse, modifier: Mod
             .clip(CircleShape)
             .background(look.screen)
             .rim(eclipse)
-            .spoken(stringResource(R.string.select), onKey)
+            .spoken(stringResource(R.string.key_select), onKey)
             .touch(Hold.LongPress, { pressed = it }, onKey = onKey),
         Alignment.Center,
     ) {

@@ -76,25 +76,25 @@ import app.houseremote.protocol.TvApp
 class Asked(val place: Place.InSpot, val row: Rect)
 
 /** The list of TVs that lies over the sheet while one is [asked] for. */
-class TvQuestion {
+class TvPicker {
     var asked by mutableStateOf<Asked?>(null)
 }
 
 /** What lies under the list of TVs has only a part of its strength. */
 @Composable
-private fun Modifier.under(question: TvQuestion): Modifier {
-    val strength by strengthUnder(question)
+private fun Modifier.fadedUnder(picker: TvPicker): Modifier {
+    val strength by strengthUnder(picker)
     return graphicsLayer { alpha = strength }
 }
 
 @Composable
-private fun strengthUnder(question: TvQuestion) =
-    animateFloatAsState(if (question.asked != null) Sizes.UNDER_LIST else 1f, tween(250), label = "under")
+private fun strengthUnder(picker: TvPicker) =
+    animateFloatAsState(if (picker.asked != null) Sizes.UNDER_LIST else 1f, tween(250), label = "under")
 
 /** Lies between the cards and the sheet, and does the same to the cards. */
 @Composable
-fun CardsUnder(question: TvQuestion) {
-    val strength by strengthUnder(question)
+fun CardsUnder(picker: TvPicker) {
+    val strength by strengthUnder(picker)
     val behind = LocalLook.current.behindCards
     Box(Modifier.fillMaxSize().drawBehind { drawRect(behind, alpha = 1 - strength) })
 }
@@ -237,7 +237,7 @@ private fun KeyTile(key: TvKey, chosen: TvColor?, onPick: () -> Unit) {
 
 /** What the spot at [place] has for a single press and for a long one. */
 @Composable
-fun SpotKeys(place: Place.InSpot, remotes: Remotes, question: TvQuestion) {
+fun SpotKeys(place: Place.InSpot, remotes: Remotes, picker: TvPicker) {
     val tvs by remotes.tvs.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(Sizes.betweenBlocks)) {
         for (isLong in listOf(false, true)) {
@@ -245,7 +245,7 @@ fun SpotKeys(place: Place.InSpot, remotes: Remotes, question: TvQuestion) {
             if (isLong && one.spot.shown == null) continue
             val key = one.key
             Column {
-                Title(one.title(), Modifier.under(question))
+                Title(one.title(), Modifier.fadedUnder(picker))
                 Spacer(Modifier.height(Sizes.underHeading))
                 when {
                     key != null ->
@@ -253,13 +253,12 @@ fun SpotKeys(place: Place.InSpot, remotes: Remotes, question: TvQuestion) {
                             one,
                             key,
                             tvs.of(key).takeUnless { key.isPhones },
-                            question,
-                            { remotes.openKeys(one) },
-                        ) {
-                            remotes.empty(one)
-                        }
-                    isLong -> Usual(Modifier.under(question)) { remotes.openKeys(one) }
-                    else -> AddKey(Modifier.under(question)) { remotes.openKeys(one) }
+                            picker,
+                            onKey = { remotes.openKeys(one) },
+                            onEmpty = { remotes.empty(one) },
+                        )
+                    isLong -> Usual(Modifier.fadedUnder(picker)) { remotes.openKeys(one) }
+                    else -> AddKey(Modifier.fadedUnder(picker)) { remotes.openKeys(one) }
                 }
             }
         }
@@ -268,13 +267,19 @@ fun SpotKeys(place: Place.InSpot, remotes: Remotes, question: TvQuestion) {
 
 /** The apps of [panel]'s TV, to put one in its spot. */
 @Composable
-fun ColumnScope.AppsForSpot(panel: Panel.Apps, place: Place.InSpot, remotes: Remotes, question: TvQuestion) {
-    Title(place.title(), Modifier.under(question))
+fun ColumnScope.AppsForSpot(panel: Panel.Apps, place: Place.InSpot, remotes: Remotes, picker: TvPicker) {
+    Title(place.title(), Modifier.fadedUnder(picker))
     Spacer(Modifier.height(Sizes.underHeading))
     // While an app is being picked, the row says "App".
-    KeyAndTv(place, OwnKey(panel.tv.saved.key, Code.APP), panel.tv, question, { remotes.openKeys(place, panel.tv) })
+    KeyAndTv(
+        place,
+        OwnKey(panel.tv.saved.key, Code.APP),
+        panel.tv,
+        picker,
+        onKey = { remotes.openKeys(place, panel.tv) },
+    )
     Spacer(Modifier.height(Sizes.aboveKeys))
-    Column(Modifier.weight(1f).under(question)) { AppTiles(panel, remotes) }
+    Column(Modifier.weight(1f).fadedUnder(picker)) { AppTiles(panel, remotes) }
 }
 
 /** A key, and the [tv] that it controls, if it does. With [onEmpty] it has a cross that takes the key away. */
@@ -283,7 +288,7 @@ private fun KeyAndTv(
     place: Place.InSpot,
     key: OwnKey,
     tv: Tv?,
-    question: TvQuestion,
+    picker: TvPicker,
     onKey: () -> Unit,
     onEmpty: (() -> Unit)? = null,
 ) {
@@ -292,7 +297,7 @@ private fun KeyAndTv(
     val under = if (tv != null) Sizes.innerCorner else Sizes.blockCorner
     val top = RoundedCornerShape(Sizes.blockCorner, Sizes.blockCorner, under, under)
     Column(verticalArrangement = Arrangement.spacedBy(Sizes.blockGap)) {
-        Box(Modifier.under(question)) {
+        Box(Modifier.fadedUnder(picker)) {
             // The cross lies over the end of the row.
             val end = if (onEmpty != null) Sizes.besideCross else Sizes.blockSide
             BlockRow(name, onKey, shape = top, end = end) {
@@ -316,9 +321,9 @@ private fun KeyAndTv(
                 }
         }
         if (tv != null) {
-            val isAsked = question.asked?.place == place
-            Controls(tv, isAsked, if (isAsked) Modifier else Modifier.under(question)) {
-                question.asked = Asked(place, it)
+            val isAsked = picker.asked?.place == place
+            Controls(tv, isAsked, if (isAsked) Modifier else Modifier.fadedUnder(picker)) {
+                picker.asked = Asked(place, it)
             }
         }
     }
@@ -336,7 +341,7 @@ private fun Controls(tv: Tv, isAsked: Boolean, modifier: Modifier, onAsk: (Rect)
         "$controls ${tv.name}",
         modifier.clip(shape).fillMaxWidth().height(Sizes.blockTv).onPlaced { row = it.boundsInRoot() },
         { color.fill },
-        { look.pressedArrow.compositeOver(color.fill) },
+        { look.connected.pressedArrow.compositeOver(color.fill) },
         corner = 0.dp,
         onKey = { onAsk(row) },
     ) {
@@ -427,14 +432,14 @@ private fun BlockRow(
  * is in sight from the start. That is [chosen], unless the key is in its spot already.
  */
 @Composable
-fun WhichTv(question: TvQuestion, chosen: Tv?, remotes: Remotes) {
-    val asked = question.asked
-    val close = { question.asked = null }
+fun WhichTv(picker: TvPicker, chosen: Tv?, remotes: Remotes) {
+    val asked = picker.asked
+    val close = { picker.asked = null }
     BackHandler(asked != null, close)
     val last = lastOf(asked) // where it is while it goes away
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // No row before the first question. AnimatedVisibility has to be there already, to move the list in.
+        // No row before one was touched. AnimatedVisibility has to be there already, to move the list in.
         val row = last?.row ?: Rect.Zero
         val above = with(density) { row.top.toDp() } - Sizes.menuTop
         val below = maxHeight - with(density) { row.bottom.toDp() } - Sizes.menuTop

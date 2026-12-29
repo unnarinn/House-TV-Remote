@@ -66,6 +66,10 @@ private const val BOTTOM = .25f
 private const val ICON = 960f
 private val Louder = listOf(600f, 432f, 240f)
 
+/** In the same drawing: the width of a bar, which is its least height too, and from the middle of one to the next. */
+private const val BAR = 88f
+private const val TO_NEXT_BAR = 158f
+
 /**
  * While the TV listens it is filled with the TV's colour, and its mic is five bars that follow the voice. A line runs
  * up round it as the TV starts to listen, and back down when it has heard enough.
@@ -113,7 +117,9 @@ fun VoiceKey(modifier: Modifier, greys: FadingGreys, voice: Voice?, eclipse: Ecl
     }
 }
 
-/** The icon, whose head turns into bars. At rest it looks like the one in voice.xml. */
+/**
+ * The icon, whose head turns into bars while its stand moves up and fades. At rest it looks like the one in voice.xml.
+ */
 @Composable
 private fun Mic(eclipse: Eclipse, color: ColorProducer) {
     val stand = painterResource(R.drawable.voice_stand)
@@ -128,9 +134,9 @@ private fun Mic(eclipse: Eclipse, color: ColorProducer) {
         }
         for (place in if (bars > 0f) -2..2 else 0..0) {
             val far = abs(place)
-            val silent = 88 + 16 * (1 - level) * (1 + sin(3.4f * eclipse.seconds - .8f * far))
-            val bar = Size(lerp(240f, 88f, bars), lerp(480f, silent + level * Louder[far], bars)) * unit
-            val middle = Offset(480 + 158 * place * bars, lerp(320f, 480f, bars)) * unit
+            val silent = BAR + 16 * (1 - level) * (1 + sin(3.4f * eclipse.seconds - .8f * far))
+            val bar = Size(lerp(240f, BAR, bars), lerp(480f, silent + level * Louder[far], bars)) * unit
+            val middle = Offset(480 + TO_NEXT_BAR * place * bars, lerp(320f, 480f, bars)) * unit
             drawRoundRect(ink, middle - bar.center, bar, CornerRadius(bar.width / 2))
         }
     }

@@ -3,6 +3,7 @@
     <!-- Stands among the keys, and leads to the apps of a TV. -->
     <string name="an_app">App</string>
     <!-- The keys that a TV can be sent, in the groups of TvKeys.kt. -->
+    <!-- The remote's own keys have these names too, except for Voice, Keyboard and Apps, which are in strings.xml. -->
     <string name="key_input">Input</string>
     <string name="key_settings">Settings</string>
     <string name="key_power">Power</string>
@@ -265,7 +266,7 @@
     <string name="key_slash">Slash</string>
     <string name="key_at">At</string>
     <string name="key_plus">Plus</string>
-    <string name="key_pictures">Pictures</string>
+    <string name="key_picture_symbols">Picture symbols</string>
     <string name="key_character_set">Character set</string>
     <string name="key_language">Language</string>
     <string name="key_f1" translatable="false">F1</string>
@@ -443,7 +444,7 @@
     <string name="sign_slash" translatable="false">/</string>
     <string name="sign_at" translatable="false">\@</string>
     <string name="sign_plus" translatable="false">+</string>
-    <string name="sign_pictures" translatable="false">PICT</string>
+    <string name="sign_picture_symbols" translatable="false">PICT</string>
     <string name="sign_character_set" translatable="false">CHAR</string>
     <string name="sign_language" translatable="false">LANG</string>
     <string name="sign_numpad_0" translatable="false">N0</string>

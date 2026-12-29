@@ -9,9 +9,12 @@ import org.junit.Test
 
 class RemoteLayoutTest {
 
-    /** From a small phone to a tablet, and down to a low window as in a split screen. */
+    /**
+     * In a lower window the D-pad stops at its least size and lies over what is next to it. In a narrower one the spots
+     * lie over the D-pad.
+     */
     @Test
-    fun `nothing touches anything else on any screen`() {
+    fun `nothing touches anything else on a phone or in half of its screen`() {
         val places = listOf(null) + BarPlace.entries
         for (width in 288..398 step 10) for (height in 200..900 step 10) for (place in places) {
             for ((what, room) in RemoteLayout(width.dp, height.dp, place).gaps(width.dp, place)) {
@@ -89,6 +92,7 @@ class RemoteLayoutTest {
             } else {
                 put("the name and the upper spots", (upperOnCard - name).value)
                 put("the line and the upper spots", (upperSpots - line).value)
+                put("the line and the D-pad", (dial - line).value)
             }
         }
     }

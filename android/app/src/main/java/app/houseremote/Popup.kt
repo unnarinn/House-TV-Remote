@@ -69,7 +69,7 @@ fun Popup(question: Question?, remotes: Remotes) {
                 Words(shown.title, Type.question, { look.ink }, beside, lines = Int.MAX_VALUE)
                 Spacer(Modifier.height(Sizes.sheetTextGap))
                 Words(shown.text, Type.explanation, { look.quiet }, beside, lines = Int.MAX_VALUE)
-                Spacer(Modifier.height(Sizes.aboveBoxes))
+                Spacer(Modifier.height(Sizes.underText))
                 Row(horizontalArrangement = Arrangement.spacedBy(Sizes.sheetGap)) {
                     val color = look.of(shown.tv.saved)
                     AnswerKey(shown.no, look.pressedRow.compositeOver(look.menu), look.ink)
@@ -86,7 +86,7 @@ fun RowScope.AnswerKey(
     answer: Answer,
     surface: Color,
     ink: Color,
-    pressed: Color = LocalLook.current.pressedArrow.compositeOver(surface),
+    pressed: Color = LocalLook.current.connected.pressedArrow.compositeOver(surface),
 ) {
     val name = stringResource(answer.word)
     Key(

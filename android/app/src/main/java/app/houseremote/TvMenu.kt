@@ -183,7 +183,7 @@ private fun NoneYet(remotes: Remotes) {
         when {
             !hasWifi -> Words(stringResource(R.string.no_wifi), Type.sheetText, { look.quiet })
             hasSearchedLong -> Words(stringResource(R.string.no_tv_found), Type.sheetText, { look.quiet })
-            else -> LoadingCircle(Sizes.rowIcon, Sizes.boxLine, look.ink)
+            else -> LoadingCircle(Sizes.rowIcon, Sizes.loadingLine, look.ink)
         }
     }
 }
