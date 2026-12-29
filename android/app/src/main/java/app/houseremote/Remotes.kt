@@ -286,7 +286,8 @@ class Remotes(private val context: Context) {
                     tv.nowPlaying.networkChanged()
                 }
             }
-        scope.launch { saved.identity } // making it takes a moment, so it is ready before the first pairing
+        // Making it takes a moment, so it is ready before the first pairing, which tries again if it was not written.
+        scope.launch { write { saved.identity } }
         scope.launch { searchWhenNeeded() }
         scope.launch { recordWhileTvListens() }
         scope.launch { followWhatPlays() }
@@ -312,30 +313,30 @@ class Remotes(private val context: Context) {
     fun choose(tv: Tv?) = hand.choose(tv)
 
     /**
-     * One at a time, so that what is written last is the newest. On a phone without free storage nothing is written,
-     * and a change lasts until the app is closed.
+     * One at a time, so that what is written last is the newest. On a phone without free storage nothing is written: a
+     * change lasts until the app is closed, and a TV's apps and the pass to a Shield as long as their sheet is open.
      */
     @Synchronized
-    private fun save() {
+    private fun write(work: () -> Unit) {
         try {
-            saved.save(SavedTvs(tvList.value.map { it.saved.copy(host = it.host) }, hand.last?.saved?.key))
+            work()
         } catch (e: IOException) {
             hops.add("Not saved: ${e.javaClass.simpleName}")
         }
     }
 
+    private fun save() = write {
+        saved.save(SavedTvs(tvList.value.map { it.saved.copy(host = it.host) }, hand.last?.saved?.key))
+    }
+
+    /** A TV that was removed meanwhile leaves nothing here. */
+    private fun saveApps(tv: Tv, apps: SavedApps) = write { if (tv in tvList.value) saved.save(tv.saved, apps) }
+
     /** Keeps the [apps] that a Google TV has listed, or forgets the last ones. */
     private fun saveList(tv: Tv, apps: List<ListedApp>?) {
         if (apps == null) return forgetApps(tv)
         play.keepIcons(apps)
-        try {
-            synchronized(this) {
-                // One that was removed meanwhile leaves nothing here.
-                if (tv in tvList.value) saved.save(tv.saved, apps.toSave())
-            }
-        } catch (e: IOException) {
-            hops.add("Not saved: ${e.javaClass.simpleName}")
-        }
+        saveApps(tv, apps.toSave())
     }
 
     @Synchronized private fun forgetApps(tv: Tv) = saved.forgetApps(tv.saved)
@@ -678,7 +679,7 @@ class Remotes(private val context: Context) {
                 openPanel.value = if (known != null) before else Panel.Code(tv.toPair(), forApps = true, place = place)
                 onShield(before, mayAsk = isAskedFor) { pass ->
                     val apps = list()
-                    saved.save(tv.saved, SavedApps(pass, apps))
+                    saveApps(tv, SavedApps(pass, apps))
                     follow(before.copy(apps = apps, pass = pass), before)
                 }
             }
@@ -750,7 +751,7 @@ class Remotes(private val context: Context) {
                     when {
                         known == null -> {
                             val new = shield.newPass(panel)
-                            saved.save(panel.tv.saved, SavedApps(new, panel.apps))
+                            saveApps(panel.tv, SavedApps(new, panel.apps))
                             pass = new
                         }
                         isLetIn -> {
