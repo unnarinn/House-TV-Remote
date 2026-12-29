@@ -178,8 +178,8 @@ private fun NoneYet(remotes: Remotes) {
     val hasSearchedLong by remotes.hasSearchedLong.collectAsState()
     Box(Modifier.fillMaxWidth().heightIn(min = Sizes.row), Alignment.Center) {
         when {
-            !hasWifi -> Words(stringResource(R.string.no_wifi), Type.sheetText, look.quiet)
-            hasSearchedLong -> Words(stringResource(R.string.no_tv_found), Type.sheetText, look.quiet)
+            !hasWifi -> Words(stringResource(R.string.no_wifi), Type.sheetText, { look.quiet })
+            hasSearchedLong -> Words(stringResource(R.string.no_tv_found), Type.sheetText, { look.quiet })
             else -> LoadingCircle(Sizes.rowIcon, Sizes.boxLine, look.ink)
         }
     }
@@ -213,8 +213,8 @@ fun TvRow(
     Key(
         label,
         Modifier.fillMaxWidth().heightIn(min = Sizes.row).semantics { selected = tick != null },
-        color = if (tick != null) look.currentRow else look.pressedRow.copy(alpha = 0f),
-        pressedColor = look.pressedRow,
+        color = { if (tick != null) look.currentRow else look.pressedRow.copy(alpha = 0f) },
+        pressedColor = { look.pressedRow },
         corner = Sizes.rowCorner,
         pressedCorner = Sizes.rowCorner,
         hold = if (onHold != null) Hold.Open else Hold.No,
@@ -234,12 +234,12 @@ fun TvRow(
             Arrangement.spacedBy(Sizes.rowInnerGap),
             Alignment.CenterVertically,
         ) {
-            Icon(icon, Sizes.rowIcon, iconColor)
+            Icon(icon, Sizes.rowIcon, { iconColor })
             Column(Modifier.weight(1f), Arrangement.spacedBy(Sizes.lineGap)) {
-                Words(name, Type.rowName, look.ink)
-                if (under != null) Words(under, Type.state, look.quiet)
+                Words(name, Type.rowName, { look.ink })
+                if (under != null) Words(under, Type.state, { look.quiet })
             }
-            if (tick != null) Icon(R.drawable.chosen, Sizes.rowIcon, tick)
+            if (tick != null) Icon(R.drawable.chosen, Sizes.rowIcon, { tick })
         }
     }
 }

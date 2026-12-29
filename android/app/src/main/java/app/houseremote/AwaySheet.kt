@@ -15,26 +15,28 @@ import androidx.compose.ui.res.stringResource
 fun ColumnScope.SwitchAnyway(tv: Tv, remotes: Remotes) {
     val look = LocalLook.current
     val color = look.of(tv.saved)
-    Words(tv.name, Type.sheetTitle, look.ink)
+    Words(tv.name, Type.sheetTitle, { look.ink })
     Spacer(Modifier.height(Sizes.sheetTextGap))
-    Words(stringResource(R.string.away), Type.sheetText, look.quiet, lines = 2)
+    Words(stringResource(R.string.away), Type.sheetText, { look.quiet }, lines = 2)
     Spacer(Modifier.height(Sizes.aboveBoxes))
     Row(horizontalArrangement = Arrangement.spacedBy(Sizes.sheetGap)) {
         val answer = Modifier.weight(1f).height(Sizes.answer)
         val cancel = stringResource(R.string.cancel)
-        Key(cancel, answer, look.raised, onKey = { remotes.closePanel() }) { Words(cancel, Type.setting, look.ink) }
+        Key(cancel, answer, { look.raised }, onKey = { remotes.closePanel() }) {
+            Words(cancel, Type.setting, { look.ink })
+        }
         val switch = stringResource(R.string.switch_to_it)
         Key(
             switch,
             answer,
-            color.fill,
-            look.pressedArrow.compositeOver(color.fill),
+            { color.fill },
+            { look.pressedArrow.compositeOver(color.fill) },
             onKey = {
                 remotes.choose(tv)
                 remotes.closePanel()
             },
         ) {
-            Words(switch, Type.setting, color.onFill)
+            Words(switch, Type.setting, { color.onFill })
         }
     }
 }

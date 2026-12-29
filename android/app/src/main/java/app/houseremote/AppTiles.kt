@@ -76,7 +76,8 @@ fun ColumnScope.AppTiles(panel: Panel.Apps, remotes: Remotes) {
 
 @Composable
 fun NotAnswering() {
-    Words(stringResource(R.string.not_answering), Type.sheetText, LocalLook.current.quiet)
+    val look = LocalLook.current
+    Words(stringResource(R.string.not_answering), Type.sheetText, { look.quiet })
     Spacer(Modifier.height(Sizes.underGrip))
 }
 
@@ -133,12 +134,12 @@ private fun RowScope.LeadsOn(name: String, onPick: () -> Unit) {
     Key(
         name,
         Modifier.weight(1f).height(Sizes.search),
-        look.raised,
+        { look.raised },
         corner = Sizes.tileCorner,
         pressedCorner = Sizes.pressedTile,
         onKey = { onPick() },
     ) {
-        Words(name, Type.choice, look.ink, lines = 2)
+        Words(name, Type.choice, { look.ink }, lines = 2)
     }
 }
 
@@ -149,7 +150,7 @@ private fun AppTile(app: TvApp, chosen: TvColor?, onPick: () -> Unit) {
     Key(
         app.name,
         Modifier.fillMaxWidth().height(Sizes.appTile).semantics { selected = chosen != null },
-        chosen?.fill ?: look.raised,
+        { chosen?.fill ?: look.raised },
         corner = Sizes.tileCorner,
         pressedCorner = Sizes.pressedTile,
         onKey = { onPick() },
@@ -160,7 +161,7 @@ private fun AppTile(app: TvApp, chosen: TvColor?, onPick: () -> Unit) {
             Alignment.CenterHorizontally,
         ) {
             AppIcon(app.id, Sizes.tileAppIcon)
-            Words(app.name, Type.tileName, chosen?.onFill ?: look.ink, lines = 2)
+            Words(app.name, Type.tileName, { chosen?.onFill ?: look.ink }, lines = 2)
         }
     }
 }

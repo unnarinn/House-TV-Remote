@@ -107,7 +107,7 @@ fun BoxScope.TypingBar(field: TvField?, tint: Color, connection: TvConnection?) 
             outputTransformation = Dots.takeIf { shown.isSecret },
             decorator = { letters ->
                 Box(contentAlignment = Alignment.CenterStart) {
-                    if (text.text.isEmpty()) Words(shown.hint, Type.typed, look.quiet)
+                    if (text.text.isEmpty()) Words(shown.hint, Type.typed, { look.quiet })
                     letters()
                 }
             },

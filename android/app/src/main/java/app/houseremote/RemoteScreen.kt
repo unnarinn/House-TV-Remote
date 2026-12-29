@@ -181,9 +181,11 @@ fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
                         canTouch = panel == null && field == null,
                         onSpot = { tv, index, touch ->
                             val spot = tv.saved.spots[index]
+                            // Not out of actions, which is a new object each time. With it in here, this would be a
+                            // new one too, and the remote would be composed again.
                             when (spot.does(touch)?.first?.code) {
-                                Code.KEYBOARD -> actions.onKeyboard()
-                                Code.APPS -> actions.onApps()
+                                Code.KEYBOARD -> onKeyboard()
+                                Code.APPS -> remotes.openApps()
                                 else -> remotes.touch(tv, spot, touch)
                             }
                         },
@@ -388,12 +390,17 @@ private fun VolumeBar(volume: Volume?, step: VolumeStep?, connected: Boolean, co
             Arrangement.spacedBy(Sizes.volumeGap),
             Alignment.CenterVertically,
         ) {
-            Icon(if (volume?.muted == true) R.drawable.mute else R.drawable.volume, Sizes.eraseIcon, look.quiet)
+            Icon(if (volume?.muted == true) R.drawable.mute else R.drawable.volume, Sizes.eraseIcon, { look.quiet })
             Box(Modifier.weight(1f).height(Sizes.volumeLine).clip(CircleShape).background(look.raised)) {
                 if (known != null) Level(known, color) else Half(last, louder, color)
             }
-            if (known != null) Words(known.level.toString(), Type.volume, look.quiet)
-            else Words(stringResource(if (louder) R.string.louder else R.string.quieter), Type.volumeSign, look.quiet)
+            if (known != null) Words(known.level.toString(), Type.volume, { look.quiet })
+            else
+                Words(
+                    stringResource(if (louder) R.string.louder else R.string.quieter),
+                    Type.volumeSign,
+                    { look.quiet },
+                )
         }
     }
 }
@@ -401,6 +408,7 @@ private fun VolumeBar(volume: Volume?, step: VolumeStep?, connected: Boolean, co
 /** Says so for a moment each time [touches] goes up, unless a field opens meanwhile. */
 @Composable
 private fun NothingToTypeIn(touches: Int, hasField: Boolean) {
+    val look = LocalLook.current
     var isShown by remember { mutableStateOf(false) }
     LaunchedEffect(touches) {
         isShown = touches > 0
@@ -412,7 +420,7 @@ private fun NothingToTypeIn(touches: Int, hasField: Boolean) {
             Words(
                 stringResource(R.string.no_text_field),
                 Type.sheetText,
-                LocalLook.current.quiet,
+                { look.quiet },
                 least = with(LocalDensity.current) { Sizes.leastWords.toSp() },
             )
         }

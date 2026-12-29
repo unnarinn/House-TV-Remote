@@ -9,10 +9,10 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -35,21 +36,24 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.Status
-import app.houseremote.protocol.TvApp
 
-/** How the spots and the favorites bar of a remote look and what they do, which is another thing on a card. */
-class SpotLook(
+/**
+ * How the spots and the favorites bar of a remote look and what they do, which is another thing on a card. [Stable] has
+ * Compose compare two of them with `equals`, which it does not do by itself for a class with a list in it.
+ */
+@Stable
+data class SpotLook(
     /** All TVs, because a key can be for another one than the remote's own. */
-    val tvs: List<Tv> = emptyList(),
+    val tvs: List<Tv>,
     /** On a card, touching any place opens it to be filled. */
     val isCard: Boolean = false,
-    val canTouch: Boolean = true,
+    val canTouch: Boolean,
     /** The one that is being filled. */
     val filled: Place? = null,
     /** Is told where everything is. */
     val places: CardPlaces? = null,
-    val onSpot: (Tv, Int, Press) -> Unit = { _, _, _ -> },
-    val onFavorite: (Tv, Int, Press) -> Unit = { _, _, _ -> },
+    val onSpot: (Tv, Int, Press) -> Unit,
+    val onFavorite: (Tv, Int, Press) -> Unit,
 )
 
 /**
@@ -62,7 +66,7 @@ fun BoxScope.Spots(
     size: Dp,
     upper: () -> Dp,
     lower: () -> Dp,
-    greys: Greys,
+    greys: FadingGreys,
     look: SpotLook,
     card: () -> Float,
     breath: () -> Float,
@@ -79,7 +83,7 @@ fun BoxScope.Spots(
 fun Modifier.top(top: () -> Dp) = offset { IntOffset(0, top().roundToPx()) }
 
 @Composable
-private fun Spot(tv: Tv, index: Int, greys: Greys, spots: SpotLook, card: () -> Float, modifier: Modifier) {
+private fun Spot(tv: Tv, index: Int, greys: FadingGreys, spots: SpotLook, card: () -> Float, modifier: Modifier) {
     val look = LocalLook.current
     val spot = tv.saved.spots[index]
     val shown = spot.shown
@@ -96,12 +100,12 @@ private fun Spot(tv: Tv, index: Int, greys: Greys, spots: SpotLook, card: () -> 
                     Modifier.matchParentSize()
                         .graphicsLayer { alpha = card() }
                         .then(if (isBeingFilled) Modifier else Modifier.dashes(look.emptySpot)),
-                    look.raised.copy(alpha = 0f),
-                    look.raised,
+                    { look.raised.copy(alpha = 0f) },
+                    { look.raised },
                     round = true,
                     onKey = { spots.onSpot(tv, index, it) },
                 ) {
-                    Icon(R.drawable.add, Sizes.spotIcon, if (isBeingFilled) plain else look.quiet)
+                    Icon(R.drawable.add, Sizes.spotIcon, { if (isBeingFilled) plain else look.quiet })
                 }
             } else {
                 val other = spots.tvs.of(shown)
@@ -116,23 +120,29 @@ private fun Spot(tv: Tv, index: Int, greys: Greys, spots: SpotLook, card: () -> 
                     held = look.of(spots.tvs.of(spot.long)?.saved).held,
                     onKey = { spots.onSpot(tv, index, it) },
                 ) { pressed ->
-                    val isOwn = other == null || other === tv
-                    val (color, logo) = if (isOwn) greys.icon to greys.logo else colorsOf(other)
-                    val now = if (pressed && other === tv) greys.pressedIcon else color
-                    if (shown.app == null) KeySign(shown.known, Sizes.spotIcon, now, Type::spotSign)
-                    else SpotApp(shown.app, now, logo, ring = color.takeUnless { isOwn })
+                    val own = if (pressed && other === tv) greys.pressedIcon else greys.icon
+                    val theirs = if (other == null || other === tv) null else colorsOf(other)
+                    // Called in one place. With a call for each case, an app without an icon would lose its letter when
+                    // its key gets another TV, until Google Play has answered again.
+                    SpotSign(
+                        shown,
+                        if (theirs == null) own else ColorProducer { theirs.first },
+                        if (theirs == null) greys.logo else ({ theirs.second }),
+                        ring = theirs?.first,
+                    )
                 }
             }
         }
     }
 }
 
-/** An app in a spot. A [ring] in the colour of the TV that it opens on goes round it when that is another one. */
+/** What is in a spot. Round an app that opens on another TV goes a [ring] in the colour of that one. */
 @Composable
-private fun SpotApp(app: TvApp, color: Color, strength: Float, ring: Color?) {
-    val shape = RoundedCornerShape(Sizes.ICON_CORNER)
-    val round = if (ring == null) Modifier else Modifier.border(Sizes.appRing, ring, shape).padding(Sizes.toAppRing)
-    AppSign(app, Sizes.spotAppIcon, color, Type::spotSign, round, strength)
+private fun SpotSign(key: OwnKey, color: ColorProducer, logo: () -> Float, ring: Color?) {
+    if (key.app == null) return KeySign(key.known, Sizes.spotIcon, color, Type::spotSign)
+    val round =
+        if (ring == null) Modifier else Modifier.border(Sizes.appRing, ring, AppIconShape).padding(Sizes.toAppRing)
+    AppSign(key.app, Sizes.spotAppIcon, color, Type::spotSign, round, logo)
 }
 
 /** The colour of a key for [other] on the remote of another TV, and how much there is of the icon of an app. */

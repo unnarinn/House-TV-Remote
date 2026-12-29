@@ -40,7 +40,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -102,7 +102,7 @@ fun upOver(sheet: Float, bottom: Float): Float {
 }
 
 /** The line round a card. */
-fun Modifier.cardLine(color: () -> Color) = drawWithContent {
+fun Modifier.cardLine(color: ColorProducer) = drawWithContent {
     drawContent()
     val width = CardParts.line.toPx() / CardParts.SIZE
     drawRoundRect(
@@ -303,8 +303,8 @@ private fun Buttons(
             Key(
                 stringResource(R.string.app_settings),
                 Modifier.height(CardParts.appSettings).onPlaced { onAppSettings(it.boundsInRoot()) },
-                look.connected.button,
-                look.raised,
+                { look.connected.button },
+                { look.raised },
                 onKey = { remotes.openAppSettings() },
             ) {
                 Row(
@@ -312,8 +312,8 @@ private fun Buttons(
                     Arrangement.spacedBy(CardParts.appSettingsGap),
                     Alignment.CenterVertically,
                 ) {
-                    Icon(R.drawable.settings, CardParts.appSettingsIcon, look.quiet)
-                    Words(stringResource(R.string.app_settings), Type.appSettings, look.quiet)
+                    Icon(R.drawable.settings, CardParts.appSettingsIcon, { look.quiet })
+                    Words(stringResource(R.string.app_settings), Type.appSettings, { look.quiet })
                 }
             }
         }
@@ -336,12 +336,12 @@ private fun Buttons(
                 Key(
                     stringResource(R.string.remote_settings, tv.name),
                     Modifier.size(CardParts.sliders),
-                    surface,
-                    look.raised,
+                    { surface },
+                    { look.raised },
                     round = true,
                     onKey = { remotes.openRemoteSettings() },
                 ) {
-                    Icon(R.drawable.sliders, CardParts.slidersIcon, if (isConnected) color.onFill else color.muted)
+                    Icon(R.drawable.sliders, CardParts.slidersIcon, { if (isConnected) color.onFill else color.muted })
                 }
             }
     }

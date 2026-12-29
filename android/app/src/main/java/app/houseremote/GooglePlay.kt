@@ -17,10 +17,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import app.houseremote.protocol.TvApp
 import app.houseremote.tvapps.ListedApp
@@ -200,6 +201,8 @@ class GooglePlay(private val context: Context) {
 
 val LocalGooglePlay = staticCompositionLocalOf<GooglePlay> { error("no Google Play") }
 
+val AppIconShape = RoundedCornerShape(Sizes.ICON_CORNER)
+
 /**
  * The icon of the app [id], with [strength] as how much of it there is. [instead] is there when it has none. While it
  * is being loaded, its place is empty.
@@ -209,7 +212,7 @@ fun AppIcon(
     id: String,
     size: Dp,
     modifier: Modifier = Modifier,
-    strength: Float = 1f,
+    strength: () -> Float = { 1f },
     instead: @Composable () -> Unit = {},
 ) {
     val play = LocalGooglePlay.current
@@ -225,8 +228,13 @@ fun AppIcon(
             Image(
                 shown,
                 contentDescription = null, // whoever shows it says the name
-                modifier.size(size).clip(RoundedCornerShape(Sizes.ICON_CORNER)),
-                alpha = strength,
+                modifier.size(size).graphicsLayer {
+                    shape = AppIconShape
+                    clip = true
+                    alpha = strength()
+                    // Nothing overlaps in one picture, so it does not have to be drawn aside first.
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                },
                 filterQuality = FilterQuality.Medium,
             )
         isMissing -> instead()

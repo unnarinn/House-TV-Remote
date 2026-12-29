@@ -14,18 +14,18 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.paint
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -33,7 +33,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
@@ -48,7 +48,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.isOutOfBounds
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -76,8 +75,11 @@ private const val SOLID = .7f
 
 private const val PRESSED_CONTENT = .9f
 
+/** For what a key does not have, such as a line. */
+val NoColor = ColorProducer { Color.Transparent }
+
 /** Whether keys can be touched. On a card they cannot, so that a touch picks the card. */
-val LocalTouch = staticCompositionLocalOf { true }
+val LocalTouch = compositionLocalOf { true }
 
 /** The size of a round button while it is pressed. */
 const val PRESSED_ROUND = .93f
@@ -209,21 +211,21 @@ private class KeyShape(private val rest: Dp, private val pressed: Dp, private va
  * A button. Pressed, its corners tighten and what is in it shrinks a little. A [round] one stays round and shrinks as a
  * whole. One that shows no surface has [pressedColor] without its alpha as [color]: [Color.Transparent] is black, which
  * would show while the press fades. [line] is the colour of a thin line inside its edge, and [light] that of a soft
- * light in the middle, which goes out while it is pressed. [held] is the colour that spreads from the finger while a
- * key with [Hold.Open] is held; without it nothing spreads. [movesAway] is as for [touch]. [over] draws on top of the
- * button, also outside its edge, and is told the shape it has at that moment.
+ * light in the middle, which goes out while it is pressed. These four are read while drawing. [held] is the colour that
+ * spreads from the finger while a key with [Hold.Open] is held; without it nothing spreads. [movesAway] is as for
+ * [touch]. [over] draws on top of the button, also outside its edge, and is told the shape it has at that moment.
  */
 @Composable
 fun Key(
     label: String,
     modifier: Modifier = Modifier,
-    color: Color,
-    pressedColor: Color = LocalLook.current.pressed,
+    color: ColorProducer,
+    pressedColor: ColorProducer = LocalLook.current.let { look -> ColorProducer { look.pressed } },
     corner: Dp = Dp.Infinity,
     pressedCorner: Dp = Sizes.pressedCorner,
     round: Boolean = false,
-    line: () -> Color = { Color.Transparent },
-    light: Color = Color.Transparent,
+    line: ColorProducer = NoColor,
+    light: ColorProducer = NoColor,
     hold: Hold = Hold.No,
     held: Color = Color.Transparent,
     movesAway: Boolean = false,
@@ -257,7 +259,9 @@ fun Key(
                 scaleY = scaleX
             }
             .drawWithCache {
-                val glow = Brush.radialGradient(listOf(light, light.copy(alpha = 0f)))
+                // It gets its colour when it is drawn, so that another one makes no new gradient.
+                val glow = Brush.radialGradient(listOf(Color.Black, Color.Transparent))
+                val tint = Tint()
                 val wide = size.width
                 val fading =
                     Brush.radialGradient(
@@ -269,8 +273,9 @@ fun Key(
                 // Half of the line is outside and cut off.
                 val edge = Stroke(2 * Sizes.line.toPx())
                 onDrawBehind {
-                    drawRect(lerp(color, pressedColor, tone.value))
-                    if (light.alpha > 0f) drawCircle(glow, alpha = 1 - tone.value)
+                    drawRect(lerp(color(), pressedColor(), tone.value))
+                    val middle = light()
+                    if (middle.alpha > 0f) drawCircle(glow, alpha = 1 - tone.value, colorFilter = tint.of(middle))
                     if (spread.value > 0f) {
                         val radius = max(finger, wide - finger) / SOLID * spread.value
                         withTransform({
@@ -309,20 +314,24 @@ fun Key(
     }
 }
 
-/** Without the scale, an icon would never be bigger than the 24 in its file. */
+/** Fills [size] with the drawing in the file of an [icon], which is square. The [color] is read while drawing. */
 @Composable
-fun Icon(@DrawableRes icon: Int, size: Dp, color: Color, modifier: Modifier = Modifier) =
+fun Icon(@DrawableRes icon: Int, size: Dp, color: ColorProducer, modifier: Modifier = Modifier) {
+    val drawing = painterResource(icon)
+    val tint = remember { Tint() }
     Box(
-        modifier
-            .size(size)
-            .paint(painterResource(icon), contentScale = ContentScale.Fit, colorFilter = ColorFilter.tint(color)),
+        modifier.size(size).drawBehind {
+            with(drawing) { draw(this@drawBehind.size, colorFilter = tint.of(color())) }
+        },
     )
+}
 
+/** The [color] is read while drawing. */
 @Composable
 fun Words(
     text: String,
     style: TextStyle,
-    color: Color,
+    color: ColorProducer,
     modifier: Modifier = Modifier,
     least: TextUnit = style.fontSize,
     lines: Int = 1,
@@ -330,8 +339,9 @@ fun Words(
     BasicText(
         text,
         modifier,
-        style.copy(color = color),
+        style,
         maxLines = lines,
         overflow = TextOverflow.Ellipsis,
+        color = color,
         autoSize = if (least < style.fontSize) TextAutoSize.StepBased(least, style.fontSize) else null,
     )

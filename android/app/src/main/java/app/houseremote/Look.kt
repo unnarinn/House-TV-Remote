@@ -7,7 +7,11 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlendModeColorFilter
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.shadow.Shadow
@@ -49,25 +53,39 @@ class Greys(
     val pressedArrow: Color,
     val pressedIcon: Color,
     val logo: Float,
-) {
-    val power = lerp(icon, red, TOP_ROW)
+)
+
+/**
+ * The [Greys] of a remote, which fade from [off] to [on] when its TV connects, and back when it drops. [lit] is how far
+ * they are, from 0 to 1. Each is a function to call while drawing. Called while composing, it would have the remote
+ * composed again for every frame of the fade.
+ */
+class FadingGreys(private val off: Greys, private val on: Greys, private val lit: () -> Float) {
+    val dial = { listOf(now { it.dial.first }, now { it.dial.second }) }
+    val button = ColorProducer { now(Greys::button) }
+    val icon = ColorProducer { now(Greys::icon) }
+    val line = ColorProducer { now(Greys::line) }
+    val power = ColorProducer { lerp(now(Greys::icon), now(Greys::red), TOP_ROW) }
+    val homeLight = ColorProducer { now(Greys::homeLight) }
+    val pressed = ColorProducer { now(Greys::pressed) }
+    val pressedRound = ColorProducer { now(Greys::pressedRound) }
+    val pressedArrow = ColorProducer { now(Greys::pressedArrow) }
+    val pressedIcon = ColorProducer { now(Greys::pressedIcon) }
+    val logo = { lerp(off.logo, on.logo, lit()) }
+
+    private inline fun now(color: (Greys) -> Color) = lerp(color(off), color(on), lit())
 }
 
-/** [part] of the way from [from] to [to]. */
-fun between(from: Greys, to: Greys, part: Float) =
-    Greys(
-        lerp(from.dial.first, to.dial.first, part) to lerp(from.dial.second, to.dial.second, part),
-        lerp(from.button, to.button, part),
-        lerp(from.icon, to.icon, part),
-        lerp(from.line, to.line, part),
-        lerp(from.red, to.red, part),
-        lerp(from.homeLight, to.homeLight, part),
-        lerp(from.pressed, to.pressed, part),
-        lerp(from.pressedRound, to.pressedRound, part),
-        lerp(from.pressedArrow, to.pressedArrow, part),
-        lerp(from.pressedIcon, to.pressedIcon, part),
-        lerp(from.logo, to.logo, part),
-    )
+/**
+ * Gives a drawing its colour while it is drawn, as [ColorFilter.tint] does. That makes a new filter each time, so this
+ * keeps the last one until the colour is another.
+ */
+class Tint {
+    private var last: BlendModeColorFilter? = null
+
+    fun of(color: Color): ColorFilter =
+        last?.takeIf { it.color == color } ?: BlendModeColorFilter(color, BlendMode.SrcIn).also { last = it }
+}
 
 /** A TV's hue as a colour of this lightness and chroma. */
 class Shade(private val lightness: Float, private val chroma: Float) {
