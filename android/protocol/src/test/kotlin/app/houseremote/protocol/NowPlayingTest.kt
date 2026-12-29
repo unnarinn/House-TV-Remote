@@ -348,6 +348,20 @@ class NowPlayingTest {
         }
 
     @Test
+    fun `another video in the same session has its own position, also when both are paused`() = following {
+        suspend fun pausedAt(seconds: String, media: String) = after {
+            tv.tellVideos("app-1", video(state = "PAUSED", media = media, seconds = seconds))
+        }
+        // Two episodes of one show have the same title.
+        fun episode(length: Int) = """{"streamType":"BUFFERED","metadata":{"title":"A show"},"duration":$length}"""
+        tv.show("app-1", video(media = episode(750)))
+        withTimeout(PATIENCE_MS) { nowPlaying.playing.first { it != null } }
+        assertEquals(80_000L, pausedAt("80", episode(750))?.position)
+        assertEquals(80_000L, pausedAt("85", media = "null")?.position) // the TV says nothing new about the video
+        assertEquals(0L, pausedAt("0", episode(800))?.position)
+    }
+
+    @Test
     fun `a message that comes in parts is whole again, also with a ping between them`() {
         clock = realClock
         tv.stutters = true
