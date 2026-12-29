@@ -120,7 +120,7 @@ fun BottomSheet(
                         RemoteSettings(shown.tv, remotes)
                     }
                 is Panel.Keys -> Sheet(shown.place.title(), highest) { KeyList(shown.place, remotes) }
-                is Panel.InSpot -> Sheet(shown.place.title()) { InSpot(shown.place, remotes, question) }
+                is Panel.SpotKeys -> Sheet(shown.place.title()) { SpotKeys(shown.place, remotes, question) }
                 else -> {}
             }
             WhichTv(question, (shown as? Panel.Apps)?.tv, remotes)

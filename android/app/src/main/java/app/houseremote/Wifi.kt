@@ -15,9 +15,6 @@ import java.net.SocketException
 /** How long sent bytes may go unconfirmed before the system calls the connection broken. */
 private const val UNCONFIRMED_MS = 2_000
 
-/** From Linux's tcp.h. */
-private const val TCP_USER_TIMEOUT = 18
-
 /** The phone's Wi-Fi network, and sockets that stay on it. */
 class Wifi(context: Context, private val onChange: (Network?) -> Unit) {
 
@@ -64,7 +61,7 @@ class Wifi(context: Context, private val onChange: (Network?) -> Unit) {
                 Socket().apply { tcpNoDelay = true } // it exists only once something is set on it
             }
         ParcelFileDescriptor.fromSocket(socket).use {
-            Os.setsockoptInt(it.fileDescriptor, OsConstants.IPPROTO_TCP, TCP_USER_TIMEOUT, UNCONFIRMED_MS)
+            Os.setsockoptInt(it.fileDescriptor, OsConstants.IPPROTO_TCP, OsConstants.TCP_USER_TIMEOUT, UNCONFIRMED_MS)
         }
         return socket
     }

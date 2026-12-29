@@ -59,7 +59,7 @@ fun ColumnScope.AppTiles(panel: Panel.Apps, remotes: Remotes) {
     // The field goes away when the TV gives its list, and with it what was typed there.
     val search = remember(panel.onlyKnown) { AppSearch() }
     if (panel.onlyKnown) {
-        Search(search.text)
+        SearchField(search.text)
         Spacer(Modifier.height(Sizes.aboveKeys))
     }
     if (panel.failed) NotAnswering()

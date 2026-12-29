@@ -28,7 +28,10 @@ private val OfThePhone =
 /** The first group has no [name]. */
 class KeyGroup(@StringRes val name: Int?, vararg val keys: TvKey)
 
-/** Every key that Android's remote standard has, and what else there is to pick. What is used most comes first. */
+/**
+ * Every key that Android's remote standard has, and what else there is to pick. What is used most comes first. The
+ * codes are saved: a spot whose key is taken out of here becomes empty.
+ */
 val KeyGroups =
     listOf(
         KeyGroup(
@@ -382,3 +385,7 @@ fun knownKey(code: Int) = byCode.getValue(code)
 
 val OwnKey.known
     get() = knownKey(code)
+
+/** False for a key that only a newer version of this app has. */
+val OwnKey.isKnown
+    get() = code in byCode
