@@ -1,12 +1,12 @@
 package app.houseremote
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.RawRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,10 +31,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,7 +48,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringArrayResource
@@ -150,7 +147,7 @@ private fun RowScope.Swatch(name: String, color: Color, isChosen: Boolean, onPic
 
 @Composable
 private fun Setting(
-    icon: Int,
+    @DrawableRes icon: Int,
     name: String,
     color: Color,
     surface: Color,
@@ -163,7 +160,6 @@ private fun Setting(
         Modifier.fillMaxWidth().height(Sizes.setting),
         { surface },
         corner = Sizes.settingCorner,
-        pressedCorner = Sizes.settingCorner,
         onKey = { onPick() },
     ) {
         Row(
@@ -185,8 +181,7 @@ fun AppSettings(panel: Panel.AppSettings?, button: Rect, remotes: Remotes) {
     val open by animateFloatAsState(if (panel != null) 1f else 0f, tween(450, easing = Zoom), label = "page")
     val isGone by remember { derivedStateOf { open == 0f } }
     if (isGone && panel == null) return
-    var last by remember { mutableStateOf(Panel.AppSettings()) }
-    if (panel != null) last = panel // what is on the page while it closes
+    val last = lastOf(panel) ?: Panel.AppSettings() // what is on the page while it closes
     val spoken = stringResource(R.string.app_settings)
     Box(
         Modifier.fillMaxSize()
@@ -197,7 +192,7 @@ fun AppSettings(panel: Panel.AppSettings?, button: Rect, remotes: Remotes) {
             }
             .background(look.screen)
             .semantics { paneTitle = spoken }
-            .pointerInput(Unit) { detectTapGestures {} }, // what is behind the page gets no touches
+            .stopsTouches(), // what is behind the page gets no touches
         Alignment.TopCenter,
     ) {
         Crossfade(last.licences, Modifier.insideTheBars(), tween(200), label = "licences") { licences ->

@@ -30,6 +30,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import app.houseremote.protocol.TvApp
 
 private const val IN_A_ROW = 3
@@ -143,13 +145,29 @@ private fun RowScope.LeadsOn(name: String, onPick: () -> Unit) {
     }
 }
 
-/** [chosen] is the colour of the app's TV, when the app is the one that is there now. */
 @Composable
-private fun AppTile(app: TvApp, chosen: TvColor?, onPick: () -> Unit) {
+private fun AppTile(app: TvApp, chosen: TvColor?, onPick: () -> Unit) =
+    Tile(app.name, Sizes.appTile, Sizes.underAppIcon, chosen, onPick) { AppIcon(app.id, Sizes.tileAppIcon) }
+
+/**
+ * An app or a key to pick. Its [name] stands [gap] under its [icon]. [chosen] is the colour of the TV that it is for,
+ * when it is the one that is there now. A key that is its own sign has no [icon], and its [name] has the [style] of a
+ * sign.
+ */
+@Composable
+fun Tile(
+    name: String,
+    height: Dp,
+    gap: Dp,
+    chosen: TvColor?,
+    onPick: () -> Unit,
+    style: TextStyle = Type.tileName,
+    icon: @Composable () -> Unit,
+) {
     val look = LocalLook.current
     Key(
-        app.name,
-        Modifier.fillMaxWidth().height(Sizes.appTile).semantics { selected = chosen != null },
+        name,
+        Modifier.fillMaxWidth().height(height).semantics { selected = chosen != null },
         { chosen?.fill ?: look.raised },
         corner = Sizes.tileCorner,
         pressedCorner = Sizes.pressedTile,
@@ -157,11 +175,11 @@ private fun AppTile(app: TvApp, chosen: TvColor?, onPick: () -> Unit) {
     ) {
         Column(
             Modifier.padding(horizontal = Sizes.besideAppName),
-            Arrangement.spacedBy(Sizes.underAppIcon),
+            Arrangement.spacedBy(gap),
             Alignment.CenterHorizontally,
         ) {
-            AppIcon(app.id, Sizes.tileAppIcon)
-            Words(app.name, Type.tileName, { chosen?.onFill ?: look.ink }, lines = 2)
+            icon()
+            Words(name, style, { chosen?.onFill ?: look.ink }, lines = 2)
         }
     }
 }

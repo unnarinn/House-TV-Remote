@@ -1,5 +1,6 @@
 package app.houseremote
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -9,7 +10,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -54,7 +54,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.shadow.Shadow
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -260,8 +259,8 @@ fun TvRemote(
     }
 }
 
-/** What lies under something else cannot be touched, so a screen reader leaves it out. */
-fun Modifier.outOfReach(isCovered: Boolean) = if (isCovered) clearAndSetSemantics {} else this
+/** A screen reader leaves out what cannot be touched now. */
+fun Modifier.outOfReach(isOut: Boolean) = if (isOut) clearAndSetSemantics {} else this
 
 /** How much is left of what a [card] does not have. */
 fun leftOnCard(card: Float) = (1 - card * GONE_BY).coerceAtLeast(0f)
@@ -341,7 +340,7 @@ fun Modifier.breathing(breath: () -> Float) = graphicsLayer {
 
 @Composable
 private fun RoundKey(
-    icon: Int,
+    @DrawableRes icon: Int,
     label: String,
     greys: FadingGreys,
     modifier: Modifier = Modifier,
@@ -438,7 +437,7 @@ private fun Selector(
             color = { pressed().copy(alpha = 0f) },
             pressedColor = pressed,
             corner = corner,
-            pressedCorner = corner,
+            pressedCorner = corner, // not tighter, because the light of the first TV goes along its edge
             line = { color.line.copy(alpha = first()) },
             hold = hold,
             movesAway = hold == Hold.Open,
@@ -536,7 +535,7 @@ private fun Remote(
         Box(reach.top { home.value }.graphicsLayer { alpha = 1 - typing.value }) {
             key(tv) { Keys(layout.scale, greys, breath, voice, eclipse, actions, hasLowKeys = place == null) }
             // Out of sight, the keys get no touches.
-            if (hasField) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures {} })
+            if (hasField) Box(Modifier.matchParentSize().stopsTouches())
         }
         val isOverDial = place == BarPlace.AboveDial
         val besideBar = tv?.saved?.spots?.run { if (isOverDial) take(2) else drop(2) }
@@ -594,7 +593,7 @@ private fun Keys(
 
     @Composable
     fun IconKey(
-        icon: Int,
+        @DrawableRes icon: Int,
         iconSize: Dp,
         label: String,
         place: Modifier,

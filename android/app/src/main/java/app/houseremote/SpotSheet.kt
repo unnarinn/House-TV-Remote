@@ -1,13 +1,10 @@
 package app.houseremote
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -52,11 +49,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ColorProducer
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -68,7 +64,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -174,7 +169,7 @@ fun ColumnScope.KeyList(place: Place, remotes: Remotes, panel: Panel.Apps? = nul
     if (panel?.failed == true && (panel.onlyKnown || !hasApps)) NotAnswering()
     // Another search starts at its top, and so does the list when the apps come above the keys.
     TileGrid(remember(sought, hasApps) { LazyGridState() }, Modifier.weight(1f)) {
-        fun heading(name: Int, isFirst: Boolean) =
+        fun heading(@StringRes name: Int, isFirst: Boolean) =
             wholeRow("heading $name") {
                 // The gap between the rows is there too.
                 val above = if (isFirst) 0.dp else Sizes.aboveHeading - Sizes.sheetGap
@@ -231,32 +226,12 @@ fun SearchField(text: TextFieldState) {
     )
 }
 
-/** [chosen] is the colour of the TV that the key is for, when it is the one in the spot. */
 @Composable
 private fun KeyTile(key: TvKey, chosen: TvColor?, onPick: () -> Unit) {
     val look = LocalLook.current
-    val name = stringResource(key.name)
-    Key(
-        name,
-        Modifier.fillMaxWidth().height(Sizes.keyTile).semantics { selected = chosen != null },
-        { chosen?.fill ?: look.raised },
-        corner = Sizes.tileCorner,
-        pressedCorner = Sizes.pressedTile,
-        onKey = { onPick() },
-    ) {
-        Column(
-            Modifier.padding(horizontal = Sizes.besideAppName),
-            Arrangement.spacedBy(Sizes.underSign),
-            Alignment.CenterHorizontally,
-        ) {
-            val ink = ColorProducer { chosen?.onFill ?: look.ink }
-            if (key.isItsSign) {
-                Words(name, Type.tileSign, ink, lines = 2)
-            } else {
-                KeySign(key, Sizes.tileIcon, { chosen?.onFill ?: look.connected.icon }) { Type.tileSign }
-                Words(name, Type.tileName, ink, lines = 2)
-            }
-        }
+    val style = if (key.isItsSign) Type.tileSign else Type.tileName
+    Tile(stringResource(key.name), Sizes.keyTile, Sizes.underSign, chosen, onPick, style) {
+        if (!key.isItsSign) KeySign(key, Sizes.tileIcon, { chosen?.onFill ?: look.connected.icon }) { Type.tileSign }
     }
 }
 
@@ -276,8 +251,7 @@ fun SpotKeys(place: Place.InSpot, remotes: Remotes, question: TvQuestion) {
                     key != null ->
                         KeyAndTv(
                             one,
-                            key.known,
-                            key.app,
+                            key,
                             tvs.of(key).takeUnless { key.isPhones },
                             question,
                             { remotes.openKeys(one) },
@@ -297,7 +271,8 @@ fun SpotKeys(place: Place.InSpot, remotes: Remotes, question: TvQuestion) {
 fun ColumnScope.AppsForSpot(panel: Panel.Apps, place: Place.InSpot, remotes: Remotes, question: TvQuestion) {
     Title(place.title(), Modifier.under(question))
     Spacer(Modifier.height(Sizes.underHeading))
-    KeyAndTv(place, AnApp, null, panel.tv, question, { remotes.openKeys(place, panel.tv) })
+    // While an app is being picked, the row says "App".
+    KeyAndTv(place, OwnKey(panel.tv.saved.key, Code.APP), panel.tv, question, { remotes.openKeys(place, panel.tv) })
     Spacer(Modifier.height(Sizes.aboveKeys))
     Column(Modifier.weight(1f).under(question)) { AppTiles(panel, remotes) }
 }
@@ -306,27 +281,26 @@ fun ColumnScope.AppsForSpot(panel: Panel.Apps, place: Place.InSpot, remotes: Rem
 @Composable
 private fun KeyAndTv(
     place: Place.InSpot,
-    key: TvKey,
-    app: TvApp?,
+    key: OwnKey,
     tv: Tv?,
     question: TvQuestion,
     onKey: () -> Unit,
     onEmpty: (() -> Unit)? = null,
 ) {
     val look = LocalLook.current
-    val name = app?.name ?: stringResource(key.name)
+    val name = key.name()
     val under = if (tv != null) Sizes.innerCorner else Sizes.blockCorner
     val top = RoundedCornerShape(Sizes.blockCorner, Sizes.blockCorner, under, under)
-    val bottom = RoundedCornerShape(Sizes.innerCorner, Sizes.innerCorner, Sizes.blockCorner, Sizes.blockCorner)
     Column(verticalArrangement = Arrangement.spacedBy(Sizes.blockGap)) {
         Box(Modifier.under(question)) {
             // The cross lies over the end of the row.
             val end = if (onEmpty != null) Sizes.besideCross else Sizes.blockSide
-            BlockRow(name, Modifier.clip(top), onKey, end) {
-                if (app != null || !key.isItsSign)
+            BlockRow(name, onKey, shape = top, end = end) {
+                if (key.app != null || !key.known.isItsSign)
                     Box(Modifier.widthIn(min = Sizes.blockIcon)) {
-                        if (app == null) KeySign(key, Sizes.blockIcon, { look.connected.icon }) { Type.ownKey }
-                        else AppSign(app, Sizes.blockAppIcon, { look.connected.icon }, { Type.ownKey })
+                        if (key.app == null)
+                            KeySign(key.known, Sizes.blockIcon, { look.connected.icon }) { Type.ownKey }
+                        else AppSign(key.app, Sizes.blockAppIcon, { look.connected.icon }, { Type.ownKey })
                     }
                 Words(name, Type.ownKey, { look.ink }, Modifier.weight(1f))
             }
@@ -343,7 +317,7 @@ private fun KeyAndTv(
         }
         if (tv != null) {
             val isAsked = question.asked?.place == place
-            Controls(tv, isAsked, (if (isAsked) Modifier else Modifier.under(question)).clip(bottom)) {
+            Controls(tv, isAsked, if (isAsked) Modifier else Modifier.under(question)) {
                 question.asked = Asked(place, it)
             }
         }
@@ -357,13 +331,13 @@ private fun Controls(tv: Tv, isAsked: Boolean, modifier: Modifier, onAsk: (Rect)
     val turn by animateFloatAsState(if (isAsked) 180f else 0f, tween(300, easing = Settle), label = "arrow")
     var row by remember { mutableStateOf(Rect.Zero) }
     val controls = stringResource(R.string.controls)
+    val shape = RoundedCornerShape(Sizes.innerCorner, Sizes.innerCorner, Sizes.blockCorner, Sizes.blockCorner)
     Key(
         "$controls ${tv.name}",
-        modifier.fillMaxWidth().height(Sizes.blockTv).onPlaced { row = it.boundsInRoot() },
+        modifier.clip(shape).fillMaxWidth().height(Sizes.blockTv).onPlaced { row = it.boundsInRoot() },
         { color.fill },
         { look.pressedArrow.compositeOver(color.fill) },
         corner = 0.dp,
-        pressedCorner = 0.dp,
         onKey = { onAsk(row) },
     ) {
         Box(Modifier.fillMaxWidth(), Alignment.Center) {
@@ -394,7 +368,7 @@ private const val CONTROLS_STRENGTH = .75f
 private fun AddKey(modifier: Modifier, onPick: () -> Unit) {
     val look = LocalLook.current
     val name = stringResource(R.string.add_key)
-    BlockRow(name, modifier.clip(RoundedCornerShape(Sizes.blockCorner)), onPick) {
+    BlockRow(name, onPick, modifier) {
         Icon(R.drawable.add, Sizes.blockIcon, { look.quiet })
         Words(name, Type.ownKey, { look.quiet })
     }
@@ -406,7 +380,7 @@ private fun Usual(modifier: Modifier, onPick: () -> Unit) {
     val look = LocalLook.current
     val name = stringResource(R.string.default_behavior)
     val custom = stringResource(R.string.custom)
-    BlockRow("$name, $custom", modifier.clip(RoundedCornerShape(Sizes.blockCorner)), onPick, end = Sizes.crossSide) {
+    BlockRow("$name, $custom", onPick, modifier, end = Sizes.crossSide) {
         Words(name, Type.ownKey, { look.quiet }, Modifier.weight(1f))
         Row(
             Modifier.height(Sizes.cross)
@@ -424,18 +398,18 @@ private fun Usual(modifier: Modifier, onPick: () -> Unit) {
 @Composable
 private fun BlockRow(
     label: String,
-    modifier: Modifier,
     onPick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(Sizes.blockCorner),
     end: Dp = Sizes.blockSide,
     content: @Composable RowScope.() -> Unit,
 ) {
     val look = LocalLook.current
     Key(
         label,
-        modifier.fillMaxWidth().height(Sizes.blockKey),
+        modifier.clip(shape).fillMaxWidth().height(Sizes.blockKey),
         { look.raised },
         corner = 0.dp,
-        pressedCorner = 0.dp,
         onKey = { onPick() },
     ) {
         Row(
@@ -457,8 +431,7 @@ fun WhichTv(question: TvQuestion, chosen: Tv?, remotes: Remotes) {
     val asked = question.asked
     val close = { question.asked = null }
     BackHandler(asked != null, close)
-    var last by remember { mutableStateOf(asked) }
-    if (asked != null) last = asked // where it is while it goes away
+    val last = lastOf(asked) // where it is while it goes away
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // No row before the first question. AnimatedVisibility has to be there already, to move the list in.
@@ -466,20 +439,10 @@ fun WhichTv(question: TvQuestion, chosen: Tv?, remotes: Remotes) {
         val above = with(density) { row.top.toDp() } - Sizes.menuTop
         val below = maxHeight - with(density) { row.bottom.toDp() } - Sizes.menuTop
         val isAbove = above > below
-        val rise = with(density) { Sizes.menuRise.roundToPx() } * if (isAbove) 1 else -1
-        val from = TransformOrigin(.5f, if (isAbove) .9f else .1f)
-        AnimatedVisibility(
-            asked != null,
-            enter =
-                fadeIn(tween(200)) +
-                    scaleIn(tween(400, easing = Settle), .94f, from) +
-                    slideInVertically(tween(400, easing = Settle)) { rise },
-            exit = fadeOut(tween(100)),
-        ) {
+        AnimatedVisibility(asked != null, enter = menuEnter(isAbove), exit = MenuExit) {
             val tvs by remotes.tvs.collectAsStateWithLifecycle()
             val look = LocalLook.current
             val current = chosen ?: tvs.of(last?.place?.key)
-            val shape = RoundedCornerShape(Sizes.menuCorner)
             val side = if (isAbove) WindowInsetsSides.Top else WindowInsetsSides.Bottom
             Box(
                 Modifier.fillMaxSize()
@@ -495,8 +458,8 @@ fun WhichTv(question: TvQuestion, chosen: Tv?, remotes: Remotes) {
                         .widthIn(max = Sizes.widest)
                         .padding(horizontal = Sizes.menuSide)
                         .heightIn(max = Sizes.highestList)
-                        .then(look.menuShadow?.let { Modifier.dropShadow(shape, it) } ?: Modifier)
-                        .pointerInput(Unit) { detectTapGestures {} }, // a touch beside the rows does not close it
+                        .menuShadow(look, RoundedCornerShape(Sizes.menuCorner))
+                        .stopsTouches(), // a touch beside the rows does not close it
                 ) {
                     Block(Sizes.menuCorner, Sizes.menuCorner) {
                         val first = (tvs.indexOf(current) - 1).coerceAtLeast(0)

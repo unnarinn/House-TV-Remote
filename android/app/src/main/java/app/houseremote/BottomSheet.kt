@@ -38,7 +38,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -77,11 +76,8 @@ fun BottomSheet(
     onHeight: (Float) -> Unit,
 ) {
     val beside by rememberUpdatedState(onBeside)
-    val under = open.underQuestion
-    val isHere = under is Panel.Code || under is Panel.Apps || under is Panel.Away || under.isAboutCard
-    val panel = under.takeIf { isHere }
-    var last by remember { mutableStateOf(panel) }
-    if (panel != null) last = panel // what is on the sheet while it slides away
+    val panel = open.underQuestion as? Panel.OnSheet
+    val shown = lastOf(panel) // what is on the sheet while it slides away
     AnimatedVisibility(
         panel != null,
         enter = fadeIn(tween(100)) + slideInVertically(tween(400, easing = Settle)) { it },
@@ -92,7 +88,6 @@ fun BottomSheet(
             Alignment.BottomCenter,
         ) {
             val screen = constraints.maxHeight.toFloat()
-            val shown = last
             val highest = maxHeight * Sizes.HIGHEST_SHEET
             // The list of TVs stands at a row that is somewhere else in a window of another size, so it closes then.
             val question = remember(shown?.javaClass, shown.place, constraints) { TvQuestion() }
@@ -102,8 +97,8 @@ fun BottomSheet(
                     (shown as? Panel.RemoteSettings)?.asksToMove == true
 
             @Composable
-            fun Sheet(spoken: String, highest: Dp = Dp.Infinity, content: @Composable ColumnScope.() -> Unit) =
-                Sheet(spoken, highest, remotes::closePanel, { onHeight(it / screen) }, isCovered, content)
+            fun Sheet(spoken: String, most: Dp = Dp.Infinity, content: @Composable ColumnScope.() -> Unit) =
+                SheetSurface(spoken, most, remotes::closePanel, { onHeight(it / screen) }, isCovered, content)
 
             CardsUnder(question)
             when (shown) {
@@ -127,7 +122,7 @@ fun BottomSheet(
                 is Panel.Keys -> Sheet(shown.place.title(), highest) { KeyList(shown.place, remotes) }
                 is Panel.SpotKeys ->
                     Sheet(shown.place.title()) { Scrolling { SpotKeys(shown.place, remotes, question) } }
-                else -> {}
+                null -> {}
             }
             // A window of another size starts the list anew. If it faded out instead, it would keep a row that can lie
             // below the new window, and that gives a padding less than zero, which crashes the app.
@@ -140,7 +135,7 @@ fun BottomSheet(
 /** Lies over what comes and goes. While that moves, a second touch is still meant for what was there before. */
 @Composable
 fun AnimatedVisibilityScope.NoTouchWhileMoving() {
-    if (transition.isRunning) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures {} })
+    if (transition.isRunning) Box(Modifier.fillMaxSize().stopsTouches())
 }
 
 /**
@@ -148,7 +143,7 @@ fun AnimatedVisibilityScope.NoTouchWhileMoving() {
  * out.
  */
 @Composable
-private fun Sheet(
+private fun SheetSurface(
     spoken: String,
     highest: Dp,
     close: () -> Unit,
@@ -168,7 +163,7 @@ private fun Sheet(
             .then(if (isCovered) Modifier.clearAndSetSemantics {} else Modifier.semantics { paneTitle = spoken })
             .graphicsLayer { translationY = pull.down }
             .background(look.sheet, RoundedCornerShape(topStart = Sizes.sheetCorner, topEnd = Sizes.sheetCorner))
-            .pointerInput(Unit) { detectTapGestures {} } // a touch between the keys does not close the sheet
+            .stopsTouches() // a touch between the keys does not close the sheet
             .nestedScroll(pull)
             .draggable(rememberDraggableState(pull::by), Orientation.Vertical, onDragStopped = { pull.letGo() })
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))

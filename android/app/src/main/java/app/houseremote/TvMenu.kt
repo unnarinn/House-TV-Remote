@@ -1,7 +1,9 @@
 package app.houseremote
 
 import android.animation.ValueAnimator
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -31,9 +33,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -73,29 +72,17 @@ private val INSIDE = Sizes.menuInnerCorner
  */
 @Composable
 fun TvMenu(remotes: Remotes, open: Boolean, modifier: Modifier = Modifier, onPressed: (Boolean) -> Unit) {
-    val rise = with(LocalDensity.current) { Sizes.menuRise.roundToPx() }
-    AnimatedVisibility(
-        open,
-        Modifier.fillMaxSize(),
-        enter =
-            fadeIn(tween(200)) +
-                scaleIn(tween(400, easing = Settle), .94f, TransformOrigin(.5f, .1f)) +
-                slideInVertically(tween(400, easing = Settle)) { -rise },
-        // Quick, because until it is gone it lies over the D-pad.
-        exit = fadeOut(tween(100)),
-    ) {
+    AnimatedVisibility(open, Modifier.fillMaxSize(), enter = menuEnter(isAbove = false), exit = MenuExit) {
         Box(
             Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { remotes.closePanel() } },
             Alignment.TopCenter,
         ) {
-            val shadow = LocalLook.current.menuShadow
-            val shape = RoundedCornerShape(OUTSIDE)
             Column(
                 modifier
                     .padding(start = Sizes.menuSide, end = Sizes.menuSide, bottom = Sizes.menuBelow)
                     // One shadow for both blocks, and outside what scrolls, because that cuts off what sticks out.
-                    .then(if (shadow != null) Modifier.dropShadow(shape, shadow) else Modifier)
-                    .pointerInput(Unit) { detectTapGestures {} } // a touch between the rows does not close the menu
+                    .menuShadow(LocalLook.current, RoundedCornerShape(OUTSIDE))
+                    .stopsTouches() // a touch between the rows does not close the menu
                     .verticalScroll(rememberScrollState()),
             ) {
                 Rows(remotes, onPressed)
@@ -103,6 +90,23 @@ fun TvMenu(remotes: Remotes, open: Boolean, modifier: Modifier = Modifier, onPre
         }
     }
 }
+
+/** The menu, and the list of TVs over a sheet, grow out of what was touched. They stand under that unless [isAbove]. */
+@Composable
+fun menuEnter(isAbove: Boolean): EnterTransition {
+    val rise = with(LocalDensity.current) { Sizes.menuRise.roundToPx() } * if (isAbove) 1 else -1
+    val from = TransformOrigin(.5f, if (isAbove) .9f else .1f)
+    return fadeIn(tween(200)) +
+        scaleIn(tween(400, easing = Settle), .94f, from) +
+        slideInVertically(tween(400, easing = Settle)) { rise }
+}
+
+/** Quick, because nothing under the menu can be touched until it is gone. */
+val MenuExit = fadeOut(tween(100))
+
+/** Only the light look has one. */
+fun Modifier.menuShadow(look: Look, shape: Shape) =
+    if (look.menuShadow != null) dropShadow(shape, look.menuShadow) else this
 
 @Composable
 private fun ColumnScope.Rows(remotes: Remotes, onPressed: (Boolean) -> Unit) {
@@ -113,8 +117,7 @@ private fun ColumnScope.Rows(remotes: Remotes, onPressed: (Boolean) -> Unit) {
     val problem = (remotes.panel.collectAsStateWithLifecycle().value as? Panel.Menu)?.problem
     val new = found.filter { one -> tvs.none { it.saved.looksLike(one) } }
     val newShown = new.isNotEmpty() || tvs.isEmpty()
-    var last by remember { mutableStateOf(new) }
-    if (newShown) last = new // what is in their block while it folds up
+    val last = lastOf(new.takeIf { newShown }).orEmpty() // what is in their block while it folds up
     val wrong = problem?.let {
         stringResource(if (it.tooManyAttempts) R.string.too_many_attempts else R.string.not_answering)
     }
@@ -201,7 +204,7 @@ fun TvRow(
     name: String,
     under: String?,
     label: String,
-    icon: Int,
+    @DrawableRes icon: Int,
     iconColor: Color,
     tick: Color?,
     held: Color = Color.Transparent,
@@ -216,7 +219,6 @@ fun TvRow(
         color = { if (tick != null) look.currentRow else look.pressedRow.copy(alpha = 0f) },
         pressedColor = { look.pressedRow },
         corner = Sizes.rowCorner,
-        pressedCorner = Sizes.rowCorner,
         hold = if (onHold != null) Hold.Open else Hold.No,
         held = held,
         movesAway = onHold != null,

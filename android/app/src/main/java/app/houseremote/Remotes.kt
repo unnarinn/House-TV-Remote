@@ -133,6 +133,9 @@ fun List<Tv>.of(key: OwnKey?) = key?.let { find { tv -> tv.saved.key == it.tv } 
 
 /** What is open over the remote. */
 sealed interface Panel {
+    /** What is on the sheet that comes from the bottom. */
+    sealed interface OnSheet : Panel
+
     /** All TVs. [problem] is what went wrong with the one that was just being paired. */
     data class Menu(val problem: Problem? = null) : Panel
 
@@ -147,7 +150,7 @@ sealed interface Panel {
         val ready: Boolean = false,
         val wrong: Boolean = false,
         val place: Place? = null,
-    ) : Panel
+    ) : OnSheet
 
     /**
      * The [apps] of [tv], which are asked for with [pass] on a Shield. Until a Google TV has said which ones it has,
@@ -161,7 +164,7 @@ sealed interface Panel {
         val onlyKnown: Boolean = false,
         val failed: Boolean = false,
         val place: Place? = null,
-    ) : Panel {
+    ) : OnSheet {
         val isShield
             get() = pass != null
     }
@@ -173,19 +176,19 @@ sealed interface Panel {
     data class AddHouseTvApps(val tv: Tv, val from: Apps? = null, val touched: Tv = tv) : Panel
 
     /** A key would have flipped to [tv], which cannot be reached. */
-    data class Away(val tv: Tv) : Panel
+    data class Away(val tv: Tv) : OnSheet
 
     /** The remotes side by side. */
     data object Cards : Panel
 
     /** The settings of [tv]'s remote, over the cards, and whether they ask if Keyboard and Apps may replace keys. */
-    data class RemoteSettings(val tv: Tv, val asksToMove: Boolean = false) : Panel
+    data class RemoteSettings(val tv: Tv, val asksToMove: Boolean = false) : OnSheet
 
     /** All keys, one of which is for the spot at [place]. There it will control [tv]. */
-    data class Keys(val place: Place.InSpot, val tv: Tv) : Panel
+    data class Keys(val place: Place.InSpot, val tv: Tv) : OnSheet
 
     /** What is in the spot at [place]. */
-    data class SpotKeys(val place: Place.InSpot) : Panel
+    data class SpotKeys(val place: Place.InSpot) : OnSheet
 
     /** The app's own settings, or the [licences] that they lead to. */
     data class AppSettings(val licences: Boolean = false) : Panel

@@ -41,7 +41,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -96,20 +95,19 @@ private fun RowScope.Favorite(
     val key = tv.saved.favorites.keys[index]
     val plain = look.of(tv.saved).plain
     val isBeingFilled = (bar.filled as? Place.OnBar)?.index == index
-    val reach = if (bar.canTouch) Modifier else Modifier.clearAndSetSemantics {}
     val mark =
         when {
-            isBeingFilled -> Modifier.border(CardParts.line / CardParts.SIZE, plain, shape)
+            isBeingFilled -> Modifier.border(CardParts.line, plain, shape)
             key == null -> Modifier.dashes(look.emptySpot, shape, card)
             else -> Modifier
         }
     CompositionLocalProvider(LocalTouch provides bar.canTouch) {
         Key(
-            if (key == null) stringResource(R.string.add_key) else key.app?.name ?: stringResource(key.known.name),
+            if (key == null) stringResource(R.string.add_key) else key.name(),
             Modifier.weight(1f)
                 .fillMaxHeight()
                 .onPlaced { bar.places?.favoriteIsAt(index, it) }
-                .then(reach)
+                .outOfReach(!bar.canTouch)
                 .then(mark)
                 .clip(shape)
                 // On a card, an empty place has only its line.
@@ -117,7 +115,6 @@ private fun RowScope.Favorite(
             { greys.pressedRound().copy(alpha = 0f) },
             greys.pressedRound,
             corner = 0.dp,
-            pressedCorner = 0.dp,
             hold = if (bar.isCard || key == null) Hold.No else Spot(key).hold,
             onKey = { bar.onFavorite(tv, index, it) },
         ) { pressed ->
@@ -227,7 +224,6 @@ private fun BarSwitch(tv: Tv, onTurn: () -> Unit) {
             },
         { look.raised },
         corner = 0.dp,
-        pressedCorner = 0.dp,
         onKey = { onTurn() },
     ) {
         Row(
@@ -276,7 +272,6 @@ private fun <T> Choices(
                 Modifier.weight(1f).height(Sizes.choice).semantics { selected = isChosen }.clip(shape),
                 { if (isChosen) color.fill else look.raised },
                 corner = 0.dp,
-                pressedCorner = 0.dp,
                 onKey = { onPick(each) },
             ) {
                 val style = if (isLast) Type.choice else Type.setting
@@ -300,7 +295,7 @@ fun moveQuestion(tv: Tv, remotes: Remotes): Question {
     val replaced = tv.saved.replaced
     val movers = replaced.map { (code, _) -> stringResource(knownKey(code).name) }
     val keys = replaced.flatMap { (_, spot) -> listOfNotNull(spot.press, spot.long) }
-    val names = keys.map { it.app?.name ?: stringResource(it.known.name) }
+    val names = keys.map { it.name() }
     val text = if (movers.size > 1) R.string.they_would_replace else R.string.it_would_replace
     return Question(
         tv,

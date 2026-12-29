@@ -60,8 +60,7 @@ private val Dots = OutputTransformation { for (letter in 0 until length) replace
  */
 @Composable
 fun BoxScope.TypingBar(field: TvField?, tint: Color, connection: TvConnection?) {
-    var last by remember { mutableStateOf(field) }
-    if (field != null) last = field // what is on the screen while it goes away
+    val last = lastOf(field) // what is on the screen while it goes away
     AnimatedVisibility(
         field != null,
         Modifier.align(Alignment.BottomCenter),

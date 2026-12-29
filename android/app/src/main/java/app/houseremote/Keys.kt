@@ -7,6 +7,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.util.lerp
 import app.houseremote.protocol.Press
 import kotlin.math.max
@@ -189,6 +191,9 @@ private suspend fun AwaitPointerEventScope.waitForLift(slack: Float): Boolean {
     }
 }
 
+/** A touch that nothing on this takes ends here. It reaches neither what lies behind this nor what this is on. */
+fun Modifier.stopsTouches() = pointerInput(Unit) { detectTapGestures {} }
+
 /** How much of the time has passed that opens something, from 0 to 1. Without animations it stays 0. */
 @Composable
 fun heldPart(isHeld: Boolean): State<Float> {
@@ -217,6 +222,9 @@ private class KeyShape(private val rest: Dp, private val pressed: Dp, private va
  * light in the middle, which goes out while it is pressed. These four are read while drawing. [held] is the colour that
  * spreads from the finger while a key with [Hold.Open] is held; without it nothing spreads. [movesAway] is as for
  * [touch]. [over] draws on top of the button, also outside its edge, and is told the shape it has at that moment.
+ *
+ * [corner] is how round all four corners are. A key of another shape is clipped to that shape in the [modifier], with a
+ * [corner] of 0.
  */
 @Composable
 fun Key(
@@ -225,7 +233,7 @@ fun Key(
     color: ColorProducer,
     pressedColor: ColorProducer = LocalLook.current.let { look -> ColorProducer { look.pressed } },
     corner: Dp = Dp.Infinity,
-    pressedCorner: Dp = Sizes.pressedCorner,
+    pressedCorner: Dp = min(corner, Sizes.pressedCorner),
     round: Boolean = false,
     line: ColorProducer = NoColor,
     light: ColorProducer = NoColor,
@@ -315,6 +323,16 @@ fun Key(
             content(pressed)
         }
     }
+}
+
+private class Last<T>(var value: T)
+
+/** What there is [now], or was before that became null: it is still on the screen while it goes away. */
+@Composable
+fun <T : Any> lastOf(now: T?): T? {
+    val last = remember { Last(now) } // no state, because only the caller reads it, which is being composed already
+    if (now != null) last.value = now
+    return last.value
 }
 
 /** Fills [size] with the drawing in the file of an [icon], which is square. The [color] is read while drawing. */
