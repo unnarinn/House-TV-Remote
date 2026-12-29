@@ -53,6 +53,12 @@ It also does this:
 
 A Shield shows one more code the first time you open its list of apps.
 
+## Privacy
+
+What you press, type and say goes straight from the phone to the TV. The app uses the internet for one thing: the icons of apps.
+When it shows an app whose icon it does not have yet, it asks Google Play for it, so Google can see which app that is. There are no
+ads, no accounts and no analytics.
+
 ## Build it
 
 To install it on a connected phone you need JDK 21 and the Android SDK, with `ANDROID_HOME` pointing at the SDK.

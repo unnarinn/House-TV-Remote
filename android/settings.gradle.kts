@@ -14,6 +14,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "tv-remote"
+rootProject.name = "house-tv-remote"
 
 include(":app", ":protocol")
