@@ -1,6 +1,7 @@
 package app.houseremote
 
 import app.houseremote.protocol.HOUSE_TV_APPS
+import app.houseremote.protocol.Press
 import app.houseremote.protocol.TvApp
 import app.houseremote.protocol.TvConnection
 import app.houseremote.protocol.appLinks
@@ -334,13 +335,15 @@ class GoogleTvAppsTest {
 
     @Test
     fun `without a list, an app opens by its own link or a question comes up, and picture settings are tried`() = test {
-        for (goal in listOf(films, byLink, Goal.PictureSettings)) apps.open(goal, den, hasList = true)
-        for (goal in listOf(byLink, Goal.PictureSettings)) apps.open(goal, den, hasList = false)
+        for (goal in listOf(films, byLink, Goal.PictureSettings, Goal.Settings)) apps.open(goal, den, hasList = true)
+        for (goal in listOf(byLink, Goal.PictureSettings, Goal.Settings)) apps.open(goal, den, hasList = false)
         runCurrent()
         val opens = "housetvapps://open/"
         val picture = "housetvapps://settings/picture"
         val expected = listOf(opens + FILMS, opens + linked, picture, appLinks.getValue(linked), picture)
         assertEquals(expected, denLink.opened)
+        // The settings of the TV have a key, which needs no list.
+        assertEquals(List(2) { Code.SETTINGS to Press.Tap }, denLink.sent)
         assertEquals(null, panel.value)
         denLink.opened.clear()
         apps.open(films, den, hasList = false, touched = bedroom)

@@ -103,13 +103,18 @@ class HandTest {
         assertEquals(emptyList<Any>(), shieldLink.sent + googleLink.sent)
     }
 
+    /** A Shield ignores the key, and before it is connected nobody knows that it is one. */
     @Test
-    fun `the settings of a Shield open as an app, once for a tap and once when held`() = test {
-        val spot = Spot(OwnKey("shield", Code.SETTINGS))
-        val opened = listOf(Press.Tap, Press.Down, Press.Up).map { hand.touch(spot, listOf(shield, google), it) }
+    fun `settings are not sent as a key to a Shield, nor to a TV that is not connected yet`() = test {
+        val new = connected("new", FakeLink("SHIELD Android TV").apply { canOpen = false })
+        for (tv in listOf(shield, new)) {
+            hand.choose(tv)
+            val spot = Spot(OwnKey(tv.saved.key, Code.SETTINGS))
+            val opened = listOf(Press.Tap, Press.Down, Press.Up).map { hand.touch(spot, listOf(shield, new), it) }
+            val settings = Rest.Open(tv, Goal.Settings)
+            assertEquals(listOf(settings, settings, null), opened)
+        }
         runCurrent()
-        val settings = Rest.Open(shield, Goal.App("com.android.tv.settings"))
-        assertEquals(listOf(settings, settings, null), opened)
         assertEquals(emptyList<Any>(), shieldLink.sent)
     }
 
@@ -240,6 +245,30 @@ class HandTest {
             advanceTimeBy(2_000)
             assertEquals(List(steps) { code to Press.Tap }, googleLink.sent)
         }
+    }
+
+    @Test
+    fun `a volume button of the phone changes one TV until it is let go, and no other when the remote flips`() = test {
+        touch(Code.INPUT)
+        googleShows(SHIELD_PICTURE, INPUT_BAR)
+        googleLink.sent.clear()
+        repeat(2) { hand.volumeButton(Code.LOUDER, repeat = it) }
+        advanceTimeBy(1_000)
+        hand.letVolumeGo(Code.LOUDER)
+        runCurrent()
+        val steps = googleLink.sent.size
+        assertEquals(true, steps > 2)
+        advanceTimeBy(2_000)
+        assertEquals(steps, googleLink.sent.size)
+
+        googleLink.sent.clear()
+        hand.volumeButton(Code.LOUDER, repeat = 0)
+        googleShows(SHIELD_PICTURE)
+        assertSame(shield, hand.tv.value)
+        hand.volumeButton(Code.LOUDER, repeat = 1)
+        advanceTimeBy(2_000)
+        assertEquals(listOf(Code.LOUDER to Press.Tap), googleLink.sent)
+        assertEquals(emptyList<Any>(), shieldLink.sent)
     }
 
     @Test

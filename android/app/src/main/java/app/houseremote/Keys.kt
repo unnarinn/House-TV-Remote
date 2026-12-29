@@ -117,8 +117,9 @@ private fun Modifier.spokenHold(onHold: () -> Unit) = semantics {
 /**
  * The touch of one key. A long press or repeat is made by the TV itself, between "down" and "up", except for volume:
  * [app.houseremote.protocol.TvConnection] decides that. "Up" is always sent, also when the finger slides away or the
- * app is left. The phone vibrates as the finger lands, unless its owner has turned touch vibration off. [onFinger] is
- * told how far from the left it landed.
+ * app is left. A key for a TV belongs in `key(tv)`: when another TV comes, the touch ends, with "up" for the TV that it
+ * began on. The phone vibrates as the finger lands, unless its owner has turned touch vibration off. [onFinger] is told
+ * how far from the left it landed.
  */
 @Composable
 fun Modifier.touch(

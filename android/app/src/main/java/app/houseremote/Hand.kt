@@ -21,7 +21,7 @@ private val OPENING =
 /** A Shield ignores the key for its settings, but opens them as an app, also over a video that goes on. */
 private const val SHIELD_SETTINGS = "com.android.tv.settings"
 
-/** What is opened on a TV, where no key does it. */
+/** What is opened on a TV and has no key that does it on all of them. */
 sealed interface Goal {
     /** The package name of the app that is started for it on a Shield. */
     val onShield: String
@@ -30,6 +30,11 @@ sealed interface Goal {
     data class App(val id: String) : Goal {
         override val onShield
             get() = id
+    }
+
+    /** All settings of the TV. A Google TV has a key for them. */
+    data object Settings : Goal {
+        override val onShield = SHIELD_SETTINGS
     }
 
     /** The TV's settings for its picture. A Shield has them among all its settings. */
@@ -67,6 +72,9 @@ class Hand(first: Tv?, private val onLast: () -> Unit) {
 
     /** Another TV than the one on screen, while one of its keys is held. */
     private var held: Tv? = null
+
+    /** The one that was on screen when a volume button of the phone went down. */
+    private var volumeTv: Tv? = null
     private var isCovered = false
 
     /** The one on screen. It gets the keys. */
@@ -108,7 +116,8 @@ class Hand(first: Tv?, private val onLast: () -> Unit) {
             when {
                 key.app != null -> Goal.App(key.app.id)
                 key.code == Code.PICTURE_SETTINGS -> Goal.PictureSettings
-                key.code == Code.SETTINGS && tv.saysShield -> Goal.App(SHIELD_SETTINGS)
+                // One that is known to be a Google TV gets the key, with a real long press.
+                key.code == Code.SETTINGS && tv.saysShield != false -> Goal.Settings
                 else -> null
             }
         if (goal == null) {
@@ -149,6 +158,22 @@ class Hand(first: Tv?, private val onLast: () -> Unit) {
             if (flip?.to === tv) show(tv)
             flipBack()
         }
+    }
+
+    /**
+     * One of the phone's volume buttons is down, which Android says again and again, counted by [repeat]. It is for the
+     * TV that was on screen when it went down, and does nothing more once another one is.
+     */
+    @Synchronized
+    fun volumeButton(code: Int, repeat: Int) {
+        if (repeat == 0) volumeTv = chosen.value
+        if (volumeTv === chosen.value) volumeTv?.connection?.volumeButton(code, repeat)
+    }
+
+    /** The button came up. It is let go on the TV that it went down for, also when another one is on screen by now. */
+    @Synchronized
+    fun letVolumeGo(code: Int) {
+        volumeTv?.connection?.press(code, Press.Up)
     }
 
     /** [tv] names the [app] on its screen. */

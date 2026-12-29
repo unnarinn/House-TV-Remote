@@ -9,7 +9,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import app.houseremote.protocol.Press
 
 class MainActivity : ComponentActivity() {
 
@@ -42,24 +41,24 @@ class MainActivity : ComponentActivity() {
 
     /** The phone's volume buttons change the TV's volume. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        val tv = tvForVolume(keyCode) ?: return super.onKeyDown(keyCode, event)
-        volumeTouch = VolumeTouch(isDown = true)
-        tv.volumeButton(keyCode, event.repeatCount)
+        if (!isForTv(keyCode)) return super.onKeyDown(keyCode, event)
+        if (event.repeatCount == 0) volumeTouch = VolumeTouch()
+        remotes.volumeButton(keyCode, event.repeatCount)
         return true
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        val tv = tvForVolume(keyCode) ?: return super.onKeyUp(keyCode, event)
-        volumeTouch = VolumeTouch(isDown = false)
-        tv.press(keyCode, Press.Up)
+        if (!isForTv(keyCode)) return super.onKeyUp(keyCode, event)
+        volumeTouch?.isDown = false
+        remotes.letVolumeGo(keyCode)
         return true
     }
 
     /** Until a TV has been added, the buttons change the phone's own volume. */
-    private fun tvForVolume(keyCode: Int) =
+    private fun isForTv(keyCode: Int) =
         when (keyCode) {
             KeyEvent.KEYCODE_VOLUME_UP,
-            KeyEvent.KEYCODE_VOLUME_DOWN -> remotes.current.value?.connection
-            else -> null
+            KeyEvent.KEYCODE_VOLUME_DOWN -> remotes.current.value != null
+            else -> false
         }
 }
