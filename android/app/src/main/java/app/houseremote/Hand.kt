@@ -103,7 +103,7 @@ class Hand(first: Tv?, private val onLast: () -> Unit) {
         val (key, press) = spot.does(touch) ?: return null
         val tv = tvs.of(key) ?: return null
         val flips = key.code in OPENING && tv !== chosen.value
-        if (flips && press != Press.Up && !tv.connection.status.value.isReached) return Rest.Reach(tv, press)
+        if (flips && press != Press.Up && !tv.connection.isReached.value) return Rest.Reach(tv, press)
         val goal =
             when {
                 key.app != null -> Goal.App(key.app.id)
@@ -143,7 +143,7 @@ class Hand(first: Tv?, private val onLast: () -> Unit) {
                 tv.connection.select(true)
             }
         }
-        if (code == Code.POWER && press == Press.Tap) tv.connection.power() else tv.connection.press(code, press)
+        tv.connection.press(code, press)
         if (press == Press.Up && held === tv) {
             held = null
             if (flip?.to === tv) show(tv)

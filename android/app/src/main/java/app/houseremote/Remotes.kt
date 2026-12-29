@@ -82,7 +82,7 @@ class Tv(saved: SavedTv, val connection: TvConnection, val nowPlaying: NowPlayin
     /** Tries to reach it now, for a moment. True once it can be reached. */
     suspend fun comesBack(): Boolean {
         connection.reach()
-        return withTimeoutOrNull(WAIT_FOR_TV_MS) { connection.status.first { it.isReached } } != null
+        return withTimeoutOrNull(WAIT_FOR_TV_MS) { connection.isReached.first { it } } ?: false
     }
 }
 
@@ -605,6 +605,7 @@ class Remotes(private val context: Context) {
         choose(tvList.value.run { getOrNull(place) ?: lastOrNull() })
         openPanel.value = if (tvList.value.isEmpty()) null else Panel.Cards
         tv.connection.close()
+        googleTvApps.removed(tv)
         scope.launch(Dispatchers.IO) {
             save()
             forgetApps(tv)
@@ -813,6 +814,7 @@ class Remotes(private val context: Context) {
         tvList.update { list -> if (reset == null) list + new else list.with(new, inPlaceOf = reset) }
         if (reset != null) {
             reset.connection.close()
+            googleTvApps.removed(reset)
             forgetApps(reset)
         }
         if (hasNetwork.value) new.connection.networkFound()

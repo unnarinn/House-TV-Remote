@@ -148,6 +148,8 @@ private fun TvField.keyboard() =
                 Writing.Email -> KeyboardType.Email
                 Writing.Link -> KeyboardType.Uri
                 Writing.Number -> if (isSecret) KeyboardType.NumberPassword else KeyboardType.Number
+                Writing.Phone -> KeyboardType.Phone
+                Writing.DateOrTime -> KeyboardType.DateTime
             },
         imeAction =
             when (action) {

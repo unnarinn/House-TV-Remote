@@ -22,6 +22,8 @@ class TvFieldTest {
         assertEquals(Triple(Writing.Number, false, 0), read(0x2)) // nothing said about Enter
         assertEquals(Triple(Writing.Number, true, 0), read(0x12, 0x40000006)) // a PIN, where Enter is a key after all
         assertEquals(Triple(Writing.Link, false, 2), read(0x11, 2)) // go. Among numbers this would be a PIN
+        assertEquals(Triple(Writing.Phone, false, 0), read(0x3))
+        assertEquals(Triple(Writing.DateOrTime, false, 0), read(0x14)) // a date
     }
 
     @Test

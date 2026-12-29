@@ -96,7 +96,6 @@ class RemoteActions(
     val onVoice: () -> Unit = {},
     val onKeyboard: () -> Unit = {},
     val onApps: () -> Unit = {},
-    val onPower: () -> Unit = {},
     val onJump: (Tv, Video, Long) -> Unit = { _, _, _ -> },
     val onSelector: (Press) -> Unit = {},
     val onSelectorPressed: (Boolean) -> Unit = {},
@@ -207,7 +206,7 @@ fun TvRemote(
                             onKey = actions.onSelector,
                         )
                     }
-                    PowerKey(greys, beside.align(Alignment.CenterEnd), actions.onPower)
+                    PowerKey(greys, beside.align(Alignment.CenterEnd)) { actions.onKey(Code.POWER, Press.Tap) }
                 }
                 Box(
                     Modifier.weight(1f).graphicsLayer {

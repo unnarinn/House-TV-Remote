@@ -49,7 +49,10 @@ data class Volume(val level: Int, val max: Int, val muted: Boolean)
 
 /** What an open link reports. Called from the link's own threads. */
 interface LinkListener {
-    /** The TV sent something. [screenOn] is set when it was the power state, [volume] when it was the volume. */
+    /**
+     * The TV sent something. This is said first for every message, before what else is in it, and [TvConnection] counts
+     * on that. [screenOn] is set when it was the power state, [volume] when it was the volume.
+     */
     fun heard(screenOn: Boolean?, volume: Volume?)
 
     /** The TV stopped listening to [session], or to the newest one when it is null. */
