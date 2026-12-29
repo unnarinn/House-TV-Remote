@@ -23,6 +23,13 @@ class IconFilesTest {
         assertEquals(listOf("com.netflix.ninja"), File(folder.root, "icons").list()?.toList())
     }
 
+    @Test
+    fun `an icon that is here already stays when another one is only added`() {
+        val files = IconFiles(File(folder.root, "icons"))
+        assertEquals(listOf(true, false), listOf(new, old).map { files.add("com.netflix.ninja", it) })
+        assertArrayEquals(new, files.find("com.netflix.ninja")?.readBytes())
+    }
+
     /** A TV sends the package names, and the list with the paired TVs is not far from the icons. */
     @Test
     fun `an app cannot have the name of another file`() {
@@ -30,5 +37,6 @@ class IconFilesTest {
         val files = IconFiles(folder.newFolder("icons"))
         assertEquals(listOf(false, false), listOf("../tvs.json", "..").map { files.renew(it, new) })
         assertArrayEquals(old, tvs.readBytes())
+        assertEquals(null, files.find("../tvs.json"))
     }
 }

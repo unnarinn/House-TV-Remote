@@ -5,6 +5,7 @@ import app.houseremote.protocol.TvApp
 import app.houseremote.protocol.TvConnection
 import app.houseremote.protocol.appLinks
 import app.houseremote.tvapps.ListedApp
+import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -77,7 +78,7 @@ class GoogleTvAppsTest {
                 },
                 onRefused = { apps.refused(made, it) },
             ) {
-                link
+                if (link.canOpen) link else throw IOException("away")
             }
         made = Tv(SavedTv(key, key, "", null, 0), connection, neverAsked(), "")
         connection.networkFound()
@@ -237,6 +238,7 @@ class GoogleTvAppsTest {
                 End.Missing to knownApps(den),
                 End.Nothing to before.copy(failed = true),
             )
+        shows(denLink, LAUNCHER)
         for ((end, open) in after) {
             show(end, last)
             if (end != End.Missing) {
@@ -268,6 +270,36 @@ class GoogleTvAppsTest {
             advanceTimeBy(GIVEN_UP_MS)
             assertEquals(app, if (asked) listOf(ASKED) else emptyList(), denLink.links())
             assertEquals(Panel.Apps(den, last.apps, failed = asked), panel.value)
+        }
+    }
+
+    @Test
+    fun `a TV is not asked before it has named the app on its screen`() = test {
+        for ((app, asked) in listOf(FILMS to false, LAUNCHER to true)) {
+            // Taken off the screen and put back, the TV has to name its app again.
+            hand.choose(bedroom)
+            hand.choose(den)
+            show(End.Nothing, given.toSave())
+            advanceTimeBy(500)
+            assertEquals(emptyList<String>(), denLink.links())
+            shows(denLink, app)
+            assertEquals(app, if (asked) listOf(ASKED) else emptyList(), denLink.links())
+        }
+    }
+
+    @Test
+    fun `a TV that is not on screen is never asked, and the sheet only says when it is away`() = test {
+        val last = given.toSave()
+        val sheet = Panel.Apps(bedroom, last.apps, place = Place.InSpot(den, 0))
+        for (isAway in listOf(false, true, false)) {
+            bedroomLink.canOpen = !isAway
+            if (isAway) {
+                bedroomLink.tv.closed()
+                advanceTimeBy(5_000) // the next try is half a minute away
+            }
+            apps.show(sheet, last)
+            assertEquals(sheet.copy(failed = isAway), panel.value)
+            assertEquals(emptyList<String>(), bedroomLink.links())
         }
     }
 
