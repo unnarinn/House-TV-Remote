@@ -13,7 +13,6 @@ import java.util.Collections
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CopyOnWriteArraySet
 import javax.net.ssl.SSLSocket
-import kotlin.concurrent.thread
 import okio.ByteString.Companion.encodeUtf8
 import okio.ByteString.Companion.toByteString
 import org.junit.After
@@ -35,6 +34,9 @@ private class FakeShield(private val apps: List<ShieldListedApp>) : AutoCloseabl
     val address
         get() = InetSocketAddress("127.0.0.1", server.localPort)
 
+    /** What the last phone said first. */
+    @Volatile var hello: Hello? = null
+
     val started = CopyOnWriteArrayList<String>()
 
     /** Turns down an unknown certificate while encryption starts, instead of giving it no access. */
@@ -44,21 +46,7 @@ private class FakeShield(private val apps: List<ShieldListedApp>) : AutoCloseabl
     @Volatile var insteadOfPass: CodeAnswer? = null
 
     init {
-        thread(isDaemon = true) {
-            try {
-                while (true) {
-                    val socket = server.accept()
-                    thread(isDaemon = true) {
-                        try {
-                            serve(socket)
-                            socket.close()
-                        } catch (_: IOException) {
-                            socket.closeAfterPhone()
-                        }
-                    }
-                }
-            } catch (_: IOException) {}
-        }
+        server.forEachPhone(::serve)
     }
 
     fun forgetEveryone() = known.clear()
@@ -84,6 +72,7 @@ private class FakeShield(private val apps: List<ShieldListedApp>) : AutoCloseabl
             val asked = if (message.service == 1) null else Command.ADAPTER.decode(message.payload)
             when (message.same_service to asked?.command) {
                 1 to null -> {
+                    hello = Hello.ADAPTER.decode(message.payload)
                     tls.say(11, 2101)
                     tls.say(10, 1000, AccessLevel(if (full) 1000 else 1).encode())
                 }
@@ -145,6 +134,13 @@ class ShieldAppsTest {
             showCode()
             finish("012345", "phone")!!
         }
+
+    @Test
+    fun `a Shield is told which features this app uses`() {
+        visit(null) {}
+        val features = 64 or 128 or 512 or 1024 or 8192
+        assertEquals(Hello(1, "Phone", platform = 1, features), shield.hello)
+    }
 
     @Test
     fun `after a wrong code the next one gives a pass that is let in`() {

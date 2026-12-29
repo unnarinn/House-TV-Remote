@@ -82,7 +82,6 @@ class GoogleTvAppsTest {
         made = Tv(SavedTv(key, key, "", null, 0), connection, neverAsked(), "")
         connection.networkFound()
         connection.show()
-        link.saysWhetherOn = true
         backgroundScope.launch {
             // A TV that is there never keeps quiet for longer.
             while (true) {

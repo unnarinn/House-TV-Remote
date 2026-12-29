@@ -114,6 +114,7 @@ class HouseTvAppsTest {
     fun `a stranger at the port, or a TV that leaves halfway, is not waited for`() {
         val cut = pickUp {
             it.say(answer.copyOf(50))
+            Thread.sleep(100) // Windows throws away what has not been read when the connection breaks
             it.setSoLinger(true, 0) // breaks the connection
         }
         assertNull("half", cut)

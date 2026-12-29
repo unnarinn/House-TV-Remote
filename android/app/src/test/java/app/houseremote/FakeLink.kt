@@ -20,7 +20,6 @@ class FakeLink(override val model: String) : Link {
     val sent = mutableListOf<Pair<Int, Press>>()
     val opened = mutableListOf<String>()
     var canOpen = true
-    var saysWhetherOn = false
     lateinit var tv: LinkListener
 
     /** What the TV does when it gets a link. */
@@ -60,9 +59,7 @@ class FakeLink(override val model: String) : Link {
 
     override suspend fun pickUp(asked: ListApps) = answer()
 
-    override fun askWhetherOn() {
-        if (saysWhetherOn) tv.heard(screenOn, volume)
-    }
+    override fun askWhetherOn() = tv.heard(screenOn, volume)
 
     override fun close() = Unit
 }

@@ -1,7 +1,6 @@
 package app.houseremote.protocol
 
 import java.io.DataInputStream
-import java.io.IOException
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -9,7 +8,6 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -24,7 +22,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** As much faster than the app as [WORKED_MS] is. */
@@ -39,7 +36,12 @@ private class FakeCast : AutoCloseable {
 
     private val identity = Identity.create()
     private val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+
+    /** Every connection it has got, also those that are closed. */
     private val phones = CopyOnWriteArrayList<Socket>()
+
+    val calls
+        get() = phones.size
 
     val address
         get() = InetSocketAddress("127.0.0.1", server.localPort)
@@ -47,34 +49,18 @@ private class FakeCast : AutoCloseable {
     /** Whom each message was for, and what it said. */
     val heard = CopyOnWriteArrayList<Pair<String, String>>()
 
-    /** The address of the app, and what it says when it is asked for its videos. */
+    /** The address of the app, and what it says, if anything, when it is asked for its videos. */
     @Volatile var app: String? = null
     @Volatile var kind = "AndroidNativeApp"
-    @Volatile var videos = "[]"
-
-    /** How many connections it has got. */
-    @Volatile var calls = 0
+    @Volatile var videos: String? = "[]"
 
     /** Sends nothing, while its connections stay open. */
     @Volatile var silent = false
 
-    /** Sends every message in two parts, with time for a ping between them. */
-    @Volatile var stutters = false
-
     init {
-        thread(isDaemon = true) {
-            try {
-                while (true) {
-                    val socket = server.accept()
-                    phones += socket
-                    calls++
-                    thread(isDaemon = true) {
-                        try {
-                            serve(socket)
-                        } catch (_: IOException) {}
-                    }
-                }
-            } catch (_: IOException) {}
+        server.forEachPhone {
+            phones += it
+            serve(it)
         }
     }
 
@@ -83,12 +69,9 @@ private class FakeCast : AutoCloseable {
         hangUp()
     }
 
-    fun hangUp() {
-        phones.forEach { it.close() }
-        phones.clear()
-    }
+    fun hangUp() = phones.forEach { it.close() }
 
-    fun show(app: String?, videos: String = "[]") {
+    fun show(app: String?, videos: String? = "[]") {
         this.app = app
         this.videos = videos
         tellApps()
@@ -102,21 +85,21 @@ private class FakeCast : AutoCloseable {
         say("receiver-0", "receiver", """{"type":"RECEIVER_STATUS","requestId":0,"status":$status}""")
     }
 
-    fun tellVideos(from: String, videos: String) =
-        say(from, "media", """{"type":"MEDIA_STATUS","requestId":0,"status":$videos}""")
+    fun tellVideos(from: String, videos: String, cut: Int = 0, between: () -> Unit = {}) =
+        say(from, "media", """{"type":"MEDIA_STATUS","requestId":0,"status":$videos}""", cut, between)
 
     @Volatile private var out: OutputStream? = null
 
+    /** Sends the first [cut] bytes, does what comes [between], and sends the rest. */
     @Synchronized
-    fun say(from: String, namespace: String, text: String) {
+    fun say(from: String, namespace: String, text: String, cut: Int = 0, between: () -> Unit = {}) {
         if (silent) return
         val kind = if (namespace == "heartbeat") "tp.heartbeat" else namespace
         val message = CastMessage(0, from, "*", "urn:x-cast:com.google.cast.$kind", 0, text).encode()
         val framed = ByteBuffer.allocate(4 + message.size).putInt(message.size).put(message).array()
-        val first = if (stutters) 3 else framed.size
-        out?.write(framed, 0, first)
-        if (stutters) Thread.sleep(PING_MS * 3 / 2)
-        out?.write(framed, first, framed.size - first)
+        out?.write(framed, 0, cut)
+        between()
+        out?.write(framed, cut, framed.size - cut)
     }
 
     private fun serve(socket: Socket) {
@@ -130,7 +113,7 @@ private class FakeCast : AutoCloseable {
                 "PING" in message.text -> say("receiver-0", "heartbeat", """{"type":"PONG"}""")
                 "GET_STATUS" !in message.text -> {}
                 message.to == "receiver-0" -> tellApps()
-                else -> tellVideos(message.to, videos)
+                else -> videos?.let { tellVideos(message.to, it) }
             }
         }
     }
@@ -145,7 +128,8 @@ class NowPlayingTest {
     private val tv = FakeCast()
 
     /** Time only passes here when a test says so. */
-    @Volatile private var clock: () -> Long = { 1_000 }
+    @Volatile private var time = 1_000L
+    @Volatile private var clock = { time }
     private val realClock = { System.nanoTime() / 1_000_000 }
 
     /** The TV has not named it yet. */
@@ -197,6 +181,13 @@ class NowPlayingTest {
 
     private suspend fun until(what: () -> Boolean) = withTimeout(PATIENCE_MS) { while (!what()) delay(5) }
 
+    /** The time for the next ping comes, and the TV hears it. */
+    private suspend fun ping() {
+        val before = tv.heard.count { "PING" in it.second }
+        time += PING_MS
+        until { tv.heard.count { "PING" in it.second } > before }
+    }
+
     @Test
     fun `a video is told from its start to the end of the app`() = following {
         tv.show("app-1", video())
@@ -238,7 +229,7 @@ class NowPlayingTest {
     fun `what one app played is over when another one comes, also before that says anything`() = following {
         tv.show("app-1", video())
         shows(playing)
-        tv.show("app-2")
+        tv.show("app-2", videos = null)
         shows(null)
     }
 
@@ -362,50 +353,42 @@ class NowPlayingTest {
     }
 
     @Test
-    fun `a message that comes in parts is whole again, also with a ping between them`() {
-        clock = realClock
-        tv.stutters = true
-        following {
-            tv.show("app-1", video())
-            withTimeout(PATIENCE_MS) { nowPlaying.playing.first { it?.video == video } }
+    fun `a message that comes in parts is whole again, also with a ping between them`() = following {
+        tv.show("app-1", video())
+        shows(playing)
+        for (cut in listOf(3, 10)) { // inside the length, and after it
+            tv.tellVideos("app-1", video(seconds = "$cut"), cut) { runBlocking { ping() } }
+            shows(playing.copy(position = cut * 1_000L, since = time))
         }
-        assertTrue(tv.heard.any { "PING" in it.second })
     }
 
     @Test
-    fun `a TV with nothing to say is still there, and gets an answer when it asks the same`() {
-        clock = realClock
-        following {
-            tv.show("app-1", video())
-            withTimeout(PATIENCE_MS) { nowPlaying.playing.first { it != null } }
-            val seen = CopyOnWriteArrayList<Playing?>()
-            val watching = launch(Dispatchers.IO) { nowPlaying.playing.collect(seen::add) }
-            delay(PING_MS * 6)
-            watching.cancelAndJoin()
-            assertEquals(1, seen.size)
-            tv.say("receiver-0", "heartbeat", """{"type":"PING"}""")
-            until { tv.heard.any { "PONG" in it.second } }
+    fun `a TV with nothing to say is still there, and gets an answer when it asks the same`() = following {
+        tv.show("app-1", video())
+        shows(playing)
+        repeat(3) {
+            ping()
+            assertEquals(playing, after {})
         }
+        assertEquals("the connection stays", 1, tv.calls)
     }
 
     @Test
     fun `a new connection takes over without a gap, and shows what has changed meanwhile`() {
-        var time = 1_000L
-        clock = { time }
         val seen = CopyOnWriteArrayList<Playing?>()
         following {
             tv.show("app-1", video())
             shows(playing)
             val watching = launch(Dispatchers.IO) { nowPlaying.playing.collect(seen::add) }
             until { seen.isNotEmpty() }
-            time += 5_000
+            time += WORKED_MS
             tv.tellVideos("app-1", video(seconds = "80"))
-            shows(playing.copy(position = 80_000, since = 6_000))
+            shows(playing.copy(position = 80_000, since = time))
             tv.videos = video(seconds = "90")
             tv.hangUp()
-            shows(playing.copy(position = 90_000, since = 6_000))
+            shows(playing.copy(position = 90_000, since = time))
             assertFalse(null in seen)
-            time += 5_000
+            after { time += WORKED_MS }
             tv.app = null
             tv.hangUp()
             shows(null)

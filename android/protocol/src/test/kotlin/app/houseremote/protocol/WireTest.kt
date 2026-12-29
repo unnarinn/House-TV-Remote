@@ -110,8 +110,10 @@ class WireTest {
     fun `a message that is cut off or absurdly long is an error`() {
         assertThrows(EOFException::class.java) { ByteArrayInputStream(byteArrayOf(5, 1, 2)).readFrame() }
         assertThrows(EOFException::class.java) { ByteArrayInputStream(byteArrayOf(-1)).readFrame() }
-        assertThrows(IOException::class.java) { ByteArrayInputStream(byteArrayOf(-1, -1, -1, 7)).readFrame() }
-        assertThrows(IOException::class.java) { ByteArrayInputStream(ByteArray(9) { -1 }).readFrame() }
+        for (long in listOf(byteArrayOf(-1, -1, -1, 7), ByteArray(9) { -1 })) {
+            val error = assertThrows(IOException::class.java) { ByteArrayInputStream(long).readFrame() }
+            assertFalse("only its end stopped it", error is EOFException)
+        }
     }
 
     /** The expected values were computed separately, with Python's hashlib. */
@@ -148,6 +150,17 @@ class WireTest {
         }
     }
 
+    /** One wrong code in 256 has the right check value. */
+    @Test
+    fun `a wrong code that only the TV can tell from the right one does not pair`() {
+        Pairing(phone, "Phone", Socket()).use { pairing ->
+            pairing.start(tv.pairingAddress)
+            val codes = (0..0xffffff).asSequence().map { "%06X".format(it) }
+            assertTrue(codes.any { it != tv.code && pairing.send(it) })
+            assertThrows(IOException::class.java) { pairing.answer() }
+        }
+    }
+
     /** The proof of the code is made from RSA keys, which all real TVs have. */
     @Test
     fun `a device with another kind of key is turned away before it shows a code`() {
@@ -165,7 +178,7 @@ class WireTest {
         assertTrue("was asked for a code", tv.heard.isEmpty())
     }
 
-    /** The bytes are from people who read them off real TVs. */
+    /** The bytes are from people who read them off real TVs, except for the features, which this app chooses. */
     @Test
     fun `pairing and keys are written as real TVs read them`() = runBlocking {
         val link = open(pairedPhone())
@@ -177,6 +190,7 @@ class WireTest {
                 listOf(8, 2, 16, 200, 1, 162, 1, 8, 10, 4, 8, 3, 16, 6, 24, 1),
                 listOf(8, 2, 16, 200, 1, 242, 1, 8, 10, 4, 8, 3, 16, 6, 16, 1),
                 listOf(82, 4, 8, 24, 16, 1),
+                listOf(18, 3, 8, 227, 4), // 611: pings, keys, power, volume and links, and not yet typing or voice
             )
         for (message in expected) assertTrue("$message", message.map { it.toByte() } in tv.heard)
     }
@@ -184,8 +198,13 @@ class WireTest {
     @Test
     fun `a TV that makes new pairings wait is not reported as missing`() {
         tv.makesPairingWait = true
+        // The 4 s that the app gives the TV are 0.2 s here.
+        val impatient =
+            object : Socket() {
+                override fun setSoTimeout(timeout: Int) = super.setSoTimeout(timeout / 20)
+            }
         assertThrows(TooManyAttemptsException::class.java) {
-            Pairing(phone, "Phone", Socket()).use { it.start(tv.pairingAddress) }
+            Pairing(phone, "Phone", impatient).use { it.start(tv.pairingAddress) }
         }
     }
 
@@ -214,6 +233,15 @@ class WireTest {
         assertEquals(listOf(false), power)
         tv.hangUp()
         assertTrue(closed.await(3, TimeUnit.SECONDS))
+    }
+
+    /** This also stops a key that the TV still repeats. */
+    @Test
+    fun `closing a link hangs up on the TV`() = runBlocking {
+        val link = open(pairedPhone())
+        link.listen(Ears())
+        link.close()
+        until { !tv.isConnected }
     }
 
     @Test

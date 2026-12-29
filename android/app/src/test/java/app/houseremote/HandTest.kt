@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private const val SHIELD_PICTURE = "com.tcl.tv"
@@ -228,20 +229,17 @@ class HandTest {
     }
 
     @Test
-    fun `volume for another TV is one step up for each press, and down until it is let go`() = test {
-        touch(Code.LOUDER, Press.Tap, Press.Down)
-        advanceTimeBy(2_000)
-        touch(Code.LOUDER, Press.Up)
-        assertEquals(listOf(Code.LOUDER to Press.Tap), googleLink.sent)
-
-        googleLink.sent.clear()
-        touch(Code.QUIETER, Press.Tap, Press.Down)
-        advanceTimeBy(1_000)
-        assertEquals(setOf(Code.QUIETER to Press.Tap), googleLink.sent.toSet())
-        touch(Code.QUIETER, Press.Up)
-        val steps = googleLink.sent.size
-        advanceTimeBy(2_000)
-        assertEquals(steps, googleLink.sent.size)
+    fun `held volume for another TV goes on in single steps until it is let go`() = test {
+        for (code in listOf(Code.LOUDER, Code.QUIETER)) {
+            googleLink.sent.clear()
+            touch(code, Press.Tap, Press.Down)
+            advanceTimeBy(1_100)
+            touch(code, Press.Up)
+            val steps = googleLink.sent.size
+            assertTrue("$steps steps", steps > 2)
+            advanceTimeBy(2_000)
+            assertEquals(List(steps) { code to Press.Tap }, googleLink.sent)
+        }
     }
 
     @Test
