@@ -32,6 +32,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -110,6 +113,8 @@ private fun ColumnScope.Rows(remotes: Remotes, onPressed: (Boolean) -> Unit) {
     val problem = (remotes.panel.collectAsState().value as? Panel.Menu)?.problem
     val new = found.filter { one -> tvs.none { it.saved.looksLike(one) } }
     val newShown = new.isNotEmpty() || tvs.isEmpty()
+    var last by remember { mutableStateOf(new) }
+    if (newShown) last = new // what is in their block while it folds up
     val wrong = problem?.let {
         stringResource(if (it.tooManyAttempts) R.string.too_many_attempts else R.string.not_answering)
     }
@@ -120,7 +125,7 @@ private fun ColumnScope.Rows(remotes: Remotes, onPressed: (Boolean) -> Unit) {
                 val status by tv.connection.status.collectAsState()
                 val color = look.of(tv.saved).plain
                 val held = look.of(tv.saved).held
-                val under = if (problem?.tv == tv.toPair()) wrong else status.word()
+                val under = if (problem != null && tv.isMeantBy(problem.tv)) wrong else status.word()
                 TvRow(
                     name = tv.name,
                     under = under,
@@ -145,9 +150,9 @@ private fun ColumnScope.Rows(remotes: Remotes, onPressed: (Boolean) -> Unit) {
         val top = if (tvs.isEmpty()) OUTSIDE else INSIDE
         Column {
             if (tvs.isNotEmpty()) Spacer(Modifier.height(Sizes.menuGap))
-            Block(top, OUTSIDE, light = look.of(current?.saved).plain.takeIf { new.isNotEmpty() }) {
-                for (tv in new) {
-                    val under = wrong.takeIf { problem?.tv == tv }
+            Block(top, OUTSIDE, light = look.of(current?.saved).plain.takeIf { last.isNotEmpty() }) {
+                for (tv in last) {
+                    val under = wrong.takeIf { problem?.tv?.isSame(tv.name, tv.id) == true }
                     TvRow(
                         name = tv.name,
                         under = under,
@@ -159,7 +164,7 @@ private fun ColumnScope.Rows(remotes: Remotes, onPressed: (Boolean) -> Unit) {
                         remotes.pair(tv)
                     }
                 }
-                if (new.isEmpty()) NoneYet(remotes)
+                if (last.isEmpty()) NoneYet(remotes)
             }
         }
     }

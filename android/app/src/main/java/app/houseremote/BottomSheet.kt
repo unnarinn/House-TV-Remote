@@ -1,7 +1,8 @@
 package app.houseremote
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,10 +30,14 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -57,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -67,7 +72,6 @@ import kotlinx.coroutines.launch
 @Composable
 fun BottomSheet(
     open: Panel?,
-    tint: Color,
     remotes: Remotes,
     onBeside: (Offset) -> Unit,
     onHeight: (Float) -> Unit,
@@ -90,7 +94,8 @@ fun BottomSheet(
             val screen = constraints.maxHeight.toFloat()
             val shown = last
             val highest = maxHeight * Sizes.HIGHEST_SHEET
-            val question = remember(shown?.javaClass, shown.place) { TvQuestion() }
+            // The list of TVs stands at a row that is somewhere else in a window of another size, so it closes then.
+            val question = remember(shown?.javaClass, shown.place, constraints) { TvQuestion() }
             val isCovered =
                 question.asked != null ||
                     open is Panel.AddHouseTvApps ||
@@ -102,7 +107,7 @@ fun BottomSheet(
 
             CardsUnder(question)
             when (shown) {
-                is Panel.Code -> Sheet(stringResource(R.string.enter_code)) { CodeEntry(shown, tint, remotes) }
+                is Panel.Code -> Sheet(stringResource(R.string.enter_code)) { Scrolling { CodeEntry(shown, remotes) } }
                 is Panel.Apps -> {
                     val name = if (shown.place is Place.OnBar) R.string.favorites_bar else R.string.apps
                     Sheet(stringResource(name), highest) {
@@ -117,17 +122,25 @@ fun BottomSheet(
                     Sheet("${shown.tv.name}. ${stringResource(R.string.away)}") { SwitchAnyway(shown.tv, remotes) }
                 is Panel.RemoteSettings ->
                     Sheet(stringResource(R.string.remote_settings, shown.tv.name)) {
-                        RemoteSettings(shown.tv, remotes)
+                        Scrolling { RemoteSettings(shown.tv, remotes) }
                     }
                 is Panel.Keys -> Sheet(shown.place.title(), highest) { KeyList(shown.place, remotes) }
-                is Panel.SpotKeys -> Sheet(shown.place.title()) { SpotKeys(shown.place, remotes, question) }
+                is Panel.SpotKeys ->
+                    Sheet(shown.place.title()) { Scrolling { SpotKeys(shown.place, remotes, question) } }
                 else -> {}
             }
-            WhichTv(question, (shown as? Panel.Apps)?.tv, remotes)
-            // While it moves, a second touch is still meant for what was there before.
-            if (transition.isRunning) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures {} })
+            // A window of another size starts the list anew. If it faded out instead, it would keep a row that can lie
+            // below the new window, and that gives a padding less than zero, which crashes the app.
+            key(constraints) { WhichTv(question, (shown as? Panel.Apps)?.tv, remotes) }
+            NoTouchWhileMoving()
         }
     }
+}
+
+/** Lies over what comes and goes. While that moves, a second touch is still meant for what was there before. */
+@Composable
+fun AnimatedVisibilityScope.NoTouchWhileMoving() {
+    if (transition.isRunning) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures {} })
 }
 
 /**
@@ -153,7 +166,7 @@ private fun Sheet(
             .atMost(highest)
             .onSizeChanged { onHeight(it.height) }
             .then(if (isCovered) Modifier.clearAndSetSemantics {} else Modifier.semantics { paneTitle = spoken })
-            .graphicsLayer { translationY = pull.down.value }
+            .graphicsLayer { translationY = pull.down }
             .background(look.sheet, RoundedCornerShape(topStart = Sizes.sheetCorner, topEnd = Sizes.sheetCorner))
             .pointerInput(Unit) { detectTapGestures {} } // a touch between the keys does not close the sheet
             .nestedScroll(pull)
@@ -171,7 +184,15 @@ private fun Sheet(
     }
 }
 
-/** On a low screen the phone's keyboard would leave nothing of the sheet, which then goes higher up over it. */
+/** What a low window has no room for can be scrolled to. */
+@Composable
+private fun ColumnScope.Scrolling(content: @Composable ColumnScope.() -> Unit) =
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
+
+/**
+ * On a low screen the phone's keyboard would leave nothing of the sheet, which then goes higher up over it. It never
+ * goes under the status bar.
+ */
 @Composable
 private fun Modifier.atMost(highest: Dp): Modifier {
     val keyboard = WindowInsets.ime
@@ -179,30 +200,38 @@ private fun Modifier.atMost(highest: Dp): Modifier {
     return layout { measurable, constraints ->
         val covered = keyboard.getBottom(this)
         val room = constraints.maxHeight - top.getTop(this)
-        val overKeyboard = if (covered > 0) minOf(covered + Sizes.overKeyboard.roundToPx(), room) else 0
-        val most = maxOf(highest.roundToPx(), overKeyboard).coerceAtMost(constraints.maxHeight)
+        val overKeyboard = if (covered > 0) covered + Sizes.overKeyboard.roundToPx() else 0
+        val most = maxOf(highest.roundToPx(), overKeyboard).coerceAtMost(room)
         val sheet = measurable.measure(constraints.copy(minHeight = 0, maxHeight = most))
         layout(sheet.width, sheet.height) { sheet.place(0, 0) }
     }
 }
 
 /** Pulling the sheet down, also by what scrolls on it once that is at its top. Pulled [enough], it closes. */
-private class Pull(private val scope: CoroutineScope, private val enough: Float, private val close: () -> Unit) :
+class Pull(private val scope: CoroutineScope, private val enough: Float, private val close: () -> Unit) :
     NestedScrollConnection {
 
-    val down = Animatable(0f)
+    /** How far down the sheet is. */
+    var down by mutableFloatStateOf(0f)
+        private set
 
+    private var wayBack: Job? = null
+
+    /** Counts at once, because the finger can lift right after it. */
     fun by(distance: Float) {
-        scope.launch { down.snapTo((down.value + distance).coerceAtLeast(0f)) }
+        wayBack?.cancel()
+        down = (down + distance).coerceAtLeast(0f)
     }
 
-    suspend fun letGo() {
-        if (down.value > enough) close() else down.animateTo(0f)
+    fun letGo() {
+        wayBack?.cancel()
+        if (down > enough) return close()
+        wayBack = scope.launch { animate(down, 0f) { now, _ -> down = now } }
     }
 
     /** A sheet that is pulled down goes back up before anything scrolls. */
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        if (available.y >= 0 || down.value == 0f) return Offset.Zero
+        if (available.y >= 0 || down == 0f) return Offset.Zero
         by(available.y)
         return available
     }
@@ -214,7 +243,7 @@ private class Pull(private val scope: CoroutineScope, private val enough: Float,
     }
 
     override suspend fun onPreFling(available: Velocity): Velocity {
-        if (down.value == 0f) return Velocity.Zero
+        if (down == 0f) return Velocity.Zero
         letGo()
         return available
     }

@@ -35,20 +35,19 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -148,7 +147,7 @@ private fun Title(text: String, modifier: Modifier = Modifier) =
 @Composable
 fun ColumnScope.KeyList(place: Place, remotes: Remotes, panel: Panel.Apps? = null) {
     val look = LocalLook.current
-    val search = remember { AppSearch() }
+    val search = retain { AppSearch() }
     val sought = search.sought
     val hasApps = panel != null && panel.apps.isNotEmpty()
     val resources = LocalResources.current
@@ -187,9 +186,12 @@ fun ColumnScope.KeyList(place: Place, remotes: Remotes, panel: Panel.Apps? = nul
             appTiles(apps, panel, remotes)
             if (panel.onlyKnown) moreApps(search, panel, remotes)
         }
+        // Whether nothing stands above the next heading.
+        var isFirst = apps.isEmpty() && panel?.onlyKnown != true
         for ((group, keys) in groups) {
             val name = group.name ?: R.string.keys.takeIf { hasApps }
-            if (name != null) heading(name, isFirst = !hasApps && group.name == null)
+            if (name != null) heading(name, isFirst)
+            isFirst = false
             items(keys, { it.code }, contentType = { "key" }) { key ->
                 val isChosen = chosen != null && chosen.app == null && chosen.code == key.code
                 KeyTile(key, if (isChosen) look.of(tvs.of(chosen)?.saved) else null) { remotes.pick(key.code) }
@@ -258,12 +260,9 @@ private fun KeyTile(key: TvKey, chosen: TvColor?, onPick: () -> Unit) {
 
 /** What the spot at [place] has for a single press and for a long one. */
 @Composable
-fun ColumnScope.SpotKeys(place: Place.InSpot, remotes: Remotes, question: TvQuestion) {
+fun SpotKeys(place: Place.InSpot, remotes: Remotes, question: TvQuestion) {
     val tvs by remotes.tvs.collectAsState()
-    Column(
-        Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-        Arrangement.spacedBy(Sizes.betweenBlocks),
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(Sizes.betweenBlocks)) {
         for (isLong in listOf(false, true)) {
             val one = place.copy(isLong = isLong)
             if (isLong && one.spot.shown == null) continue
@@ -457,7 +456,8 @@ fun WhichTv(question: TvQuestion, chosen: Tv?, remotes: Remotes) {
     if (asked != null) last = asked // where it is while it goes away
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val row = last?.row ?: return@BoxWithConstraints
+        // No row before the first question. AnimatedVisibility has to be there already, to move the list in.
+        val row = last?.row ?: Rect.Zero
         val above = with(density) { row.top.toDp() } - Sizes.menuTop
         val below = maxHeight - with(density) { row.bottom.toDp() } - Sizes.menuTop
         val isAbove = above > below

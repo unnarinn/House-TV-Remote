@@ -50,8 +50,8 @@ fun Popup(question: Question?, remotes: Remotes) {
     LaunchedEffect(question != null) { if (question != null) focus.clearFocus() }
     var last by remember { mutableStateOf<Question?>(null) }
     if (question != null) last = question // what it says while it goes away
-    val shown = last ?: return
     AnimatedVisibility(question != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(120))) {
+        val shown = last ?: return@AnimatedVisibility
         Box(
             Modifier.fillMaxSize()
                 .background(look.underPopup)
@@ -81,6 +81,7 @@ fun Popup(question: Question?, remotes: Remotes) {
                     AnswerKey(shown.yes, color.fill, color.onFill)
                 }
             }
+            NoTouchWhileMoving()
         }
     }
 }

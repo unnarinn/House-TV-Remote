@@ -173,7 +173,11 @@ fun Cards(
     LaunchedEffect(here, isDragged, goesIn) {
         if (isDragged) return@LaunchedEffect
         animate(middle, here.toFloat(), animationSpec = tween(400, easing = Settle)) { now, _ -> middle = now }
-        if (goesIn) remotes.closePanel()
+        if (goesIn) {
+            goesIn = false
+            // Something else may have been opened while the card came to the middle.
+            if (remotes.panel.value is Panel.Cards) remotes.closePanel()
+        }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize(), Alignment.TopCenter) {
