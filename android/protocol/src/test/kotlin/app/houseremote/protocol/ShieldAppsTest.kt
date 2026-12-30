@@ -25,7 +25,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** NVIDIA's service. It takes each read for one message. */
-private class FakeShield(private val apps: List<ListedApp>) : AutoCloseable {
+private class FakeShield(private val apps: List<ShieldListedApp>) : AutoCloseable {
 
     val identity = Identity.create()
     private val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
@@ -40,8 +40,8 @@ private class FakeShield(private val apps: List<ListedApp>) : AutoCloseable {
     /** Turns down an unknown certificate while encryption starts, instead of giving it no access. */
     @Volatile var strict = false
 
-    /** Answers the right code with something else than a key and a certificate. */
-    @Volatile var givesRubbish = false
+    /** What the right code gets instead of a key and a certificate that work. */
+    @Volatile var insteadOfPass: CodeAnswer? = null
 
     init {
         thread(isDaemon = true) {
@@ -95,15 +95,10 @@ private class FakeShield(private val apps: List<ListedApp>) : AutoCloseable {
                     val typed = TypedCode.ADAPTER.decode(asked!!.body)
                     val answer =
                         if (typed.code != code || typed.phone.isEmpty()) CodeAnswer(result = 2)
-                        else if (givesRubbish) CodeAnswer(1, "no key".encodeUtf8(), "no certificate".encodeUtf8())
-                        else {
-                            val issued = Identity.create()
-                            known += issued.certificate.keyHash()
-                            CodeAnswer(1, issued.keyBytes.toByteString(), issued.certificateBytes.toByteString())
-                        }
+                        else insteadOfPass ?: newPass()
                     tls.say(10, 2101, answer.encode())
                 }
-                1009 to 0 -> if (full) tls.say(1009, 1, AppList(apps).encode()) else return
+                1009 to 0 -> if (full) tls.say(1009, 1, ShieldAppList(apps).encode()) else return
                 1009 to 2 -> {
                     val id = StartApp.ADAPTER.decode(asked!!.body).id
                     started += id
@@ -111,6 +106,12 @@ private class FakeShield(private val apps: List<ListedApp>) : AutoCloseable {
                 }
             }
         }
+    }
+
+    private fun newPass(): CodeAnswer {
+        val issued = Identity.create()
+        known += issued.certificate.keyHash()
+        return CodeAnswer(1, issued.keyBytes.toByteString(), issued.certificateBytes.toByteString())
     }
 
     private fun SSLSocket.say(service: Int, command: Int, body: ByteArray = ByteArray(0)) {
@@ -122,14 +123,15 @@ private class FakeShield(private val apps: List<ListedApp>) : AutoCloseable {
 
 class ShieldAppsTest {
 
-    private val many = List(200) { ListedApp("app.$it", "Name $it", on_home_screen = true) }
+    private val many = List(200) { ShieldListedApp("app.$it", "Name $it", on_home_screen = true) }
     private val shield =
         FakeShield(
             listOf(
-                ListedApp("tv.plex", "plex", on_home_screen = true),
-                ListedApp("tv.kodi", "Kodi", on_home_screen = true),
-                ListedApp("hidden", "A service", on_home_screen = false),
-                ListedApp("tv.plex", "Plex again", on_home_screen = true),
+                ShieldListedApp("tv.plex", "plex", on_home_screen = true),
+                ShieldListedApp("tv.kodi", "Kodi", on_home_screen = true),
+                ShieldListedApp("is.island", "Ísland", on_home_screen = true),
+                ShieldListedApp("hidden", "A service", on_home_screen = false),
+                ShieldListedApp("tv.plex", "Plex again", on_home_screen = true),
             ) + many,
         )
 
@@ -175,7 +177,13 @@ class ShieldAppsTest {
 
     @Test
     fun `a pass that cannot be read is an error like a broken connection`() {
-        shield.givesRubbish = true
+        shield.insteadOfPass = CodeAnswer(1, "no key".encodeUtf8(), "no certificate".encodeUtf8())
+        assertThrows(IOException::class.java) { pairedPhone() }
+    }
+
+    @Test
+    fun `a right code for which the Shield cannot make a pass is not called wrong`() {
+        shield.insteadOfPass = CodeAnswer(result = 3)
         assertThrows(IOException::class.java) { pairedPhone() }
     }
 
@@ -183,9 +191,9 @@ class ShieldAppsTest {
     fun `lists each app of the home screen once, and starts one`() {
         visit(pairedPhone()) {
             val apps = list()
-            assertEquals(listOf(TvApp("tv.kodi", "Kodi"), TvApp("app.0", "Name 0")), apps.take(2))
+            assertEquals(listOf(TvApp("is.island", "Ísland"), TvApp("tv.kodi", "Kodi")), apps.take(2))
             assertEquals(TvApp("tv.plex", "plex"), apps.last())
-            assertEquals(202, apps.size)
+            assertEquals(203, apps.size)
             assertTrue(start("tv.plex"))
             assertFalse(start("gone"))
         }

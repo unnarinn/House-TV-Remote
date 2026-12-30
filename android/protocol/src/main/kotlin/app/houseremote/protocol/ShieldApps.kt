@@ -6,6 +6,7 @@ import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.GeneralSecurityException
+import java.text.Collator
 import javax.net.ssl.SSLSocket
 import okio.Buffer
 import okio.ByteString
@@ -28,7 +29,11 @@ private const val START = 2
 private const val STARTED = 3
 
 private const val FULL_ACCESS = 1000
+
 private const val PAIRED = 1
+private const val WRONG_CODE = 2
+private const val TOO_LATE = 4
+private const val REPLACED = 5
 
 /** Host details 64, size before a long message 128, says when a code is too old 512, echo 1024, apps 8192. */
 private const val FEATURES = 64 or 128 or 512 or 1024 or 8192
@@ -37,6 +42,9 @@ private const val ANSWER_MS = 10_000
 
 /** [id] is its package name. */
 data class TvApp(val id: String, val name: String)
+
+/** In the order of the phone's language, which has Í near I and not after Z. */
+internal fun <T> List<T>.byName(name: (T) -> String) = sortedWith(compareBy(Collator.getInstance(), name))
 
 /** What a Shield gives a phone that has typed its code: [identity] to be let in with, and [shieldKey] to know it by. */
 class ShieldPass(val identity: Identity, val shieldKey: String)
@@ -68,7 +76,6 @@ class ShieldApps(private val socket: Socket) : AutoCloseable {
 
     /** Returns once the Shield shows a code. */
     fun showCode() {
-        tls.soTimeout = ANSWER_MS
         ask(ACCESS, SHOW_CODE)
         answer(ACCESS, CODE_SHOWN)
     }
@@ -77,7 +84,13 @@ class ShieldApps(private val socket: Socket) : AutoCloseable {
     fun finish(code: String, phone: String): ShieldPass? {
         ask(ACCESS, TRY_CODE, TypedCode(code, phone).encodeByteString())
         val tried = CodeAnswer.ADAPTER.decode(answer(ACCESS, CODE_TRIED))
-        if (tried.result != PAIRED) return null
+        when (tried.result) {
+            PAIRED -> {}
+            WRONG_CODE,
+            TOO_LATE,
+            REPLACED -> return null
+            else -> throw IOException("the Shield could not pair: ${tried.result}")
+        }
         val identity =
             try {
                 Identity.load(tried.private_key.toByteArray(), tried.certificate.toByteArray())
@@ -90,12 +103,12 @@ class ShieldApps(private val socket: Socket) : AutoCloseable {
     /** The apps on the Shield's home screen, by name. It lists some of them twice. */
     fun list(): List<TvApp> {
         ask(APPS, ASK_LIST)
-        return AppList.ADAPTER.decode(answer(APPS, LIST))
+        return ShieldAppList.ADAPTER.decode(answer(APPS, LIST))
             .apps
             .filter { it.on_home_screen }
             .map { TvApp(it.id, it.name) }
             .distinctBy { it.id }
-            .sortedBy { it.name.lowercase() }
+            .byName { it.name }
     }
 
     /** False when the Shield no longer has the app. */
@@ -108,11 +121,8 @@ class ShieldApps(private val socket: Socket) : AutoCloseable {
         send(service, Command(command, body).encodeByteString())
 
     /** The Shield takes each write for one message. */
-    private fun send(service: Int, payload: ByteString) {
-        val message = Envelope(service, payload, service).encode()
-        if (message.size > ANNOUNCED_FROM) tls.outputStream.write(Envelope(size = message.size).encode())
-        tls.outputStream.write(message)
-    }
+    private fun send(service: Int, payload: ByteString) =
+        tls.outputStream.write(Envelope(service, payload, service).encode())
 
     /** The Shield also tells what nobody asked for. That is passed over. */
     private fun answer(service: Int, command: Int): ByteString {
@@ -126,8 +136,6 @@ class ShieldApps(private val socket: Socket) : AutoCloseable {
 
     override fun close() = socket.close()
 }
-
-private const val ANNOUNCED_FROM = 2048
 
 /** The number of the field with the size. */
 private const val SIZE = 4L

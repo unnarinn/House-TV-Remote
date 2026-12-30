@@ -34,16 +34,17 @@ message TypedCode {
 }
 
 message CodeAnswer {
-  int32 result = 1;  // 1 paired, 2 wrong code, 4 too late, 5 another code was shown since
+  // 1 paired, 2 wrong code, 3 could not make the certificate, 4 too late, 5 another code was shown since, 1000 unknown
+  int32 result = 1;
   bytes private_key = 3;  // PKCS#8
   bytes certificate = 4;  // X.509
 }
 
-message AppList {
-  repeated ListedApp apps = 1;
+message ShieldAppList {
+  repeated ShieldListedApp apps = 1;
 }
 
-message ListedApp {
+message ShieldListedApp {
   string id = 1;  // its package name
   string name = 2;
   bool on_home_screen = 6;
