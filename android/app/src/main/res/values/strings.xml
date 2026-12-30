@@ -37,6 +37,7 @@
     <string name="cancel">Cancel</string>
     <string name="switch_to_it">Switch</string>
     <string name="too_many_attempts">Too many attempts, wait a while</string>
+    <string name="no_free_storage">No free storage on this phone</string>
     <!-- The app's own settings. Never "Settings" alone, because each remote has its own too. -->
     <string name="app_settings">App settings</string>
     <string name="licences">Licences</string>

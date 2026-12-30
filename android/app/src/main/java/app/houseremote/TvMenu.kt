@@ -119,7 +119,13 @@ private fun ColumnScope.Rows(remotes: Remotes, onPressed: (Boolean) -> Unit) {
     val newShown = new.isNotEmpty() || tvs.isEmpty()
     val last = lastOf(new.takeIf { newShown }).orEmpty() // what is in their block while it folds up
     val wrong = problem?.let {
-        stringResource(if (it.tooManyAttempts) R.string.too_many_attempts else R.string.not_answering)
+        stringResource(
+            when (it.reason) {
+                PairingProblem.NotAnswering -> R.string.not_answering
+                PairingProblem.TooManyAttempts -> R.string.too_many_attempts
+                PairingProblem.NoFreeStorage -> R.string.no_free_storage
+            },
+        )
     }
 
     if (tvs.isNotEmpty())

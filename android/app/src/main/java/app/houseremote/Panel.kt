@@ -129,5 +129,12 @@ fun Panel?.back(): Panel? =
         else -> null
     }
 
+/** Why pairing did not work. */
+enum class PairingProblem {
+    NotAnswering,
+    TooManyAttempts,
+    NoFreeStorage,
+}
+
 /** Why pairing with [tv] did not work. */
-data class Problem(val tv: FoundTv, val tooManyAttempts: Boolean)
+data class Problem(val tv: FoundTv, val reason: PairingProblem)
