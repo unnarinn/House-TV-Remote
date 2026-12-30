@@ -27,6 +27,16 @@ class SavedTest {
                 """{"press":{"tv":"aa","code":178}},{},{}]}],"current":"aa"}"""
         val withInput = shield.copy(spots = listOf(Spot(), Spot(OwnKey("aa", 178)), Spot(), Spot()))
         assertEquals(SavedTvs(listOf(withInput), "aa"), savedTvs(beforeFavorites))
+
+        val withLowBar =
+            """{"tvs":[{"key":"aa","name":"SHIELD","host":"10.0.0.2","id":"x","color":0,"spots":[{},{},{},{}],""" +
+                """"favorites":{"on":true,"place":"Bottom","size":2,"keys":[null,null,null,null,null]}}],""" +
+                """"current":"aa"}"""
+        val lowBar = shield.copy(favorites = Favorites(isOn = true, BarPlace.Bottom, size = 2))
+        assertEquals(SavedTvs(listOf(lowBar), "aa"), savedTvs(withLowBar))
+
+        val afterTheLastTv = """{"tvs":[]}"""
+        assertEquals(SavedTvs(emptyList(), null), savedTvs(afterTheLastTv))
     }
 
     /** That version kept the apps that somebody had found in Google Play with the TV. */

@@ -49,6 +49,25 @@ fun Socket.closeAfterPhone() {
     close()
 }
 
+/** Does [serve] with each phone that comes, on a thread of its own, until this is closed. */
+fun ServerSocket.forEachPhone(serve: (Socket) -> Unit) {
+    thread(isDaemon = true) {
+        try {
+            while (true) {
+                val socket = accept()
+                thread(isDaemon = true) {
+                    try {
+                        serve(socket)
+                        socket.close()
+                    } catch (_: IOException) {
+                        socket.closeAfterPhone()
+                    }
+                }
+            }
+        } catch (_: IOException) {}
+    }
+}
+
 /** A TV that speaks both ports with real encryption. Only this computer can reach it. */
 class FakeTv(private val pingMs: Long, private val identity: Identity = Identity.create()) : AutoCloseable {
 
@@ -107,8 +126,8 @@ class FakeTv(private val pingMs: Long, private val identity: Identity = Identity
     @Volatile var silent = false
 
     init {
-        accept(pairingServer) { if (makesPairingWait) Thread.sleep(60_000) else pair(it) }
-        accept(remoteServer, ::remote)
+        pairingServer.forEachPhone { if (makesPairingWait) Thread.sleep(60_000) else pair(it) }
+        remoteServer.forEachPhone(::remote)
     }
 
     fun hangUp() = open.forEach { it.close() }
@@ -118,23 +137,6 @@ class FakeTv(private val pingMs: Long, private val identity: Identity = Identity
         remoteServer.close()
         hangUp()
     }
-
-    private fun accept(server: ServerSocket, serve: (Socket) -> Unit) =
-        thread(isDaemon = true) {
-            try {
-                while (true) {
-                    val socket = server.accept()
-                    thread(isDaemon = true) {
-                        try {
-                            serve(socket)
-                            socket.close()
-                        } catch (_: IOException) {
-                            socket.closeAfterPhone()
-                        }
-                    }
-                }
-            } catch (_: IOException) {}
-        }
 
     private fun tls(socket: Socket, check: (X509Certificate) -> Unit) =
         serveTls(socket, identity, check).apply {

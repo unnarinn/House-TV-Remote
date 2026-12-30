@@ -136,6 +136,13 @@ class TvConnectionTest {
         runCurrent()
     }
 
+    /** For this long, every attempt fails right after it has started. */
+    private fun TestScope.failFor(ms: Long) =
+        repeat((ms / 10).toInt()) {
+            if (!attempts.last().isCompleted) fail()
+            wait(10)
+        }
+
     @Test
     fun `a broken link is replaced at once, and the user sees nothing`() = runTest {
         val tv = start()
@@ -180,12 +187,14 @@ class TvConnectionTest {
     }
 
     @Test
-    fun `losing the Wi-Fi does not hide that a TV has to be paired again`() = runTest {
+    fun `losing the Wi-Fi and finding it again does not hide that a TV has to be paired again`() = runTest {
         val tv = start()
         repeat(2) { fail(NotPairedException(IOException())) }
-        tv.networkLost()
-        wait(1_000)
-        assertEquals(Status.NotPaired, tv.status.value)
+        for (change in listOf(tv::networkLost, tv::networkFound)) {
+            change()
+            wait(1_000)
+            assertEquals(Status.NotPaired, tv.status.value)
+        }
     }
 
     @Test
@@ -229,14 +238,26 @@ class TvConnectionTest {
     fun `a silent link that speaks again is kept and the replacement dropped`() = runTest {
         val tv = start()
         val link = ready()
+        val field = openField(tv, link)!!
         wait(7_000)
         tv.press(UP, Press.Tap)
+        tv.write(field, "d")
+        runCurrent()
+        assertEquals(listOf("on"), link.typed)
         link.tv.heard(null, null)
         runCurrent()
         assertEquals(listOf(UP to Press.Tap), link.sent)
+        assertEquals(listOf("on", "1/4 0-0 d"), link.typed)
         wait(5_000)
         assertFalse(link.isClosed)
         assertEquals(2, attempts.size)
+        // It goes silent again, and speaks while the next try waits.
+        wait(2_000)
+        repeat(2) { fail() }
+        link.tv.heard(null, null)
+        wait(5_000)
+        assertFalse(link.isClosed)
+        assertEquals(4, attempts.size)
     }
 
     @Test
@@ -260,16 +281,22 @@ class TvConnectionTest {
         assertEquals(null, tv.onScreen.value)
     }
 
+    /** An attempt to replace it is running then, or the next one waits. */
     @Test
-    fun `a silent link without a replacement is given up`() = runTest {
-        start()
-        val link = ready()
-        wait(7_000)
-        fail()
-        wait(4_900)
-        assertFalse(link.isClosed)
-        wait(100)
-        assertTrue(link.isClosed)
+    fun `a silent link without a replacement is given up, and the search goes on`() = runTest {
+        for (failsAtOnce in listOf(false, true)) {
+            val tv = start()
+            val link = ready()
+            wait(7_000)
+            if (failsAtOnce) failFor(4_900) else wait(4_900)
+            assertFalse(link.isClosed)
+            wait(100)
+            assertTrue(link.isClosed)
+            val before = attempts.size
+            wait(5_000)
+            assertTrue("fails at once: $failsAtOnce", attempts.size > before)
+            tv.close()
+        }
     }
 
     @Test
@@ -310,6 +337,33 @@ class TvConnectionTest {
         }
     }
 
+    /** Taken for the attempt that runs now, it would start another one beside that. */
+    @Test
+    fun `a failure of an attempt that was given up is dropped`() = runTest {
+        val ways =
+            listOf<Pair<Long, suspend () -> Link>>(
+                0L to { throw NotPairedException(IOException()) },
+                4_000L to { awaitCancellation() }, // until its time is over
+            )
+        for ((after, end) in ways) {
+            var calls = 0
+            lateinit var tv: TvConnection
+            tv =
+                TvConnection(backgroundScope, { currentTime }) {
+                    if (calls++ > 0) awaitCancellation()
+                    try {
+                        end()
+                    } finally {
+                        tv.networkFound()
+                    }
+                }
+            tv.networkFound()
+            tv.show()
+            wait(after + 3_000)
+            assertEquals("after $after ms", 2, calls)
+        }
+    }
+
     @Test
     fun `an attempt that hangs is given up after four seconds`() = runTest {
         start()
@@ -320,17 +374,17 @@ class TvConnectionTest {
     @Test
     fun `retries slow down, and more so for a TV that is not on screen`() = runTest {
         val tv = start()
-        fun failFor(ms: Long) =
-            repeat((ms / 10).toInt()) {
-                if (!attempts.last().isCompleted) fail()
-                wait(10)
-            }
         failFor(14_000)
         assertEquals(listOf(0L, 0L, 250L, 500L, 1_000L, 2_000L, 5_000L, 5_000L), gaps())
         tv.select(false)
         startedAt.clear()
         failFor(70_000)
         assertEquals(30_000L, gaps().last())
+        startedAt.clear()
+        tv.networkFound()
+        runCurrent()
+        failFor(1_000)
+        assertEquals("on another network", listOf(0L, 0L, 250L, 500L), gaps())
     }
 
     @Test
@@ -1192,8 +1246,14 @@ class TvConnectionTest {
         assertEquals(Status.NotPaired, tv.status.value)
         tv.paired()
         runCurrent()
-        ready()
-        assertEquals(Status.Connected, tv.status.value)
+        repeat(2) { // with a link that works between the refusals
+            val link = ready()
+            wait(6_000)
+            link.tv.closed()
+            runCurrent()
+            fail(NotPairedException(IOException()))
+            assertEquals(Status.Connected, tv.status.value)
+        }
     }
 
     @Test
@@ -1231,8 +1291,12 @@ class TvConnectionTest {
     }
 
     @Test
-    fun `a new address interrupts a hopeless attempt`() = runTest {
+    fun `a new address interrupts a hopeless attempt, and never a link that works`() = runTest {
         val tv = start()
+        tv.addressFound()
+        runCurrent()
+        assertEquals(2, attempts.size)
+        ready()
         tv.addressFound()
         runCurrent()
         assertEquals(2, attempts.size)
