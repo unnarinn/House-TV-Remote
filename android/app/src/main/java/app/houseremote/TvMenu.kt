@@ -9,11 +9,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -117,7 +115,7 @@ private fun ColumnScope.Rows(remotes: Remotes, onPressed: (Boolean) -> Unit) {
     val problem = (remotes.panel.collectAsStateWithLifecycle().value as? Panel.Menu)?.problem
     val new = found.filter { one -> tvs.none { it.saved.looksLike(one) } }
     val newShown = new.isNotEmpty() || tvs.isEmpty()
-    val last = lastOf(new.takeIf { newShown }).orEmpty() // what is in their block while it folds up
+    val last = lastOf(new.takeIf { newShown }).orEmpty() // what is in their block while it fades out
     val wrong = problem?.let {
         stringResource(
             when (it.reason) {
@@ -155,7 +153,8 @@ private fun ColumnScope.Rows(remotes: Remotes, onPressed: (Boolean) -> Unit) {
                 }
             }
         }
-    AnimatedVisibility(newShown, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+    // Only a fade, not a height change: the shadow in the light look would be blurred anew for every frame it grows.
+    AnimatedVisibility(newShown, enter = fadeIn(), exit = fadeOut()) {
         val top = if (tvs.isEmpty()) OUTSIDE else INSIDE
         Column {
             if (tvs.isNotEmpty()) Spacer(Modifier.height(Sizes.menuGap))

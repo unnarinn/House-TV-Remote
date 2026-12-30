@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,11 +24,13 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawScope
@@ -56,6 +59,8 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
@@ -358,10 +363,11 @@ fun BoxScope.WhatIsPlaying(
     Title(video.title, reach.top { title.value }) { look.title * look.beside(held(), card()) * titleLeft() }
 }
 
-/** One line, in the middle when it fits. Otherwise it fades out at its end. */
+/** One line, in the middle when it fits. Otherwise it begins where it is read from and fades out at its end. */
 @Composable
 private fun Title(title: String, modifier: Modifier, strength: () -> Float) {
-    var isLong by remember { mutableStateOf(false) }
+    var textWidth by remember { mutableIntStateOf(0) }
+    var isRtl by remember { mutableStateOf(false) }
     Box(
         modifier
             .fillMaxWidth()
@@ -370,30 +376,42 @@ private fun Title(title: String, modifier: Modifier, strength: () -> Float) {
             .wrapContentHeight(unbounded = true) // a big text size on the phone makes it higher
             .graphicsLayer {
                 alpha = strength()
+                val isLong = textWidth > size.width
                 // Only what is in this layer fades out, and not the screen under it.
-                if (isLong) compositingStrategy = CompositingStrategy.Offscreen
+                if (isLong) {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                    clip = true
+                }
             }
             .drawWithCache {
+                val fadeWidth = Sizes.videoFades.toPx()
                 val fade =
-                    Brush.horizontalGradient(
-                        listOf(Color.Black, Color.Transparent),
-                        startX = size.width - Sizes.videoFades.toPx(),
-                        endX = size.width,
-                    )
+                    if (isRtl)
+                        Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = fadeWidth)
+                    else
+                        Brush.horizontalGradient(
+                            listOf(Color.Black, Color.Transparent),
+                            startX = size.width - fadeWidth,
+                            endX = size.width,
+                        )
                 onDrawWithContent {
                     drawContent()
-                    if (isLong) drawRect(fade, blendMode = BlendMode.DstIn)
+                    if (textWidth > size.width) drawRect(fade, blendMode = BlendMode.DstIn)
                 }
             },
         Alignment.Center,
     ) {
         BasicText(
             title,
-            style = Type.state.copy(color = LocalLook.current.quiet),
+            Modifier.wrapContentWidth(if (isRtl) AbsoluteAlignment.Right else AbsoluteAlignment.Left, unbounded = true),
+            style = Type.state.copy(color = LocalLook.current.quiet, textDirection = TextDirection.Content),
             overflow = TextOverflow.Clip,
             softWrap = false,
             maxLines = 1,
-            onTextLayout = { isLong = it.didOverflowWidth },
+            onTextLayout = {
+                textWidth = it.size.width
+                isRtl = it.getParagraphDirection(0) == ResolvedTextDirection.Rtl
+            },
         )
     }
 }
