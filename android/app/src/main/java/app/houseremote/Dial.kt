@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -52,7 +53,7 @@ private const val EYE = 2.6f / 72
 @Composable
 fun Dial(
     size: Dp,
-    greys: Greys,
+    greys: FadingGreys,
     circle: Color?,
     eclipse: Eclipse,
     modifier: Modifier = Modifier,
@@ -81,8 +82,14 @@ fun Dial(
                 cameraDistance = this.size.width * EYE
             }
             .clip(CircleShape)
-            .background(Brush.verticalGradient(greys.dial.toList()))
-            .drawBehind { drawGlow(eclipse) },
+            .drawWithCache {
+                // Made again for each frame of the fade: both of its colours change, and a tint gives only one.
+                val surface = Brush.verticalGradient(greys.dial())
+                onDrawBehind {
+                    drawRect(surface)
+                    drawGlow(eclipse)
+                }
+            },
     ) {
         @Composable
         fun Arrow(label: String, code: Int, icon: Int, at: Alignment, shape: Shape) {
@@ -91,7 +98,7 @@ fun Dial(
                 Modifier.align(at)
                     .then(if (tall) Modifier.size(size / 2, size) else Modifier.size(size, size / 2))
                     .clip(shape)
-                    .background(if (at in pressed) greys.pressedArrow else Color.Transparent)
+                    .drawBehind { if (at in pressed) drawRect(greys.pressedArrow()) }
                     .touch(Hold.Repeat, { if (it) pressed += at else pressed -= at }, onKey = { onKey(code, it) }),
             ) {
                 // The four touch areas overlap as rectangles, so only the arrow itself is what a screen reader finds.
@@ -148,7 +155,7 @@ private val RightPart = GenericShape { s, _ ->
 
 /** The gap round it belongs to it, so a near miss is not an arrow. */
 @Composable
-private fun Select(unit: Dp, greys: Greys, eclipse: Eclipse, modifier: Modifier, onKey: (Press) -> Unit) {
+private fun Select(unit: Dp, greys: FadingGreys, eclipse: Eclipse, modifier: Modifier, onKey: (Press) -> Unit) {
     val look = LocalLook.current
     var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) PRESSED_ROUND else 1f, tween(200, easing = Bounce), label = "select")
@@ -169,7 +176,7 @@ private fun Select(unit: Dp, greys: Greys, eclipse: Eclipse, modifier: Modifier,
                     scaleY = scale
                 }
                 .clip(CircleShape)
-                .background(if (pressed) greys.pressedIcon else greys.icon)
+                .drawBehind { drawRect(if (pressed) greys.pressedIcon() else greys.icon()) }
                 .shade(eclipse, look.screen),
         )
     }

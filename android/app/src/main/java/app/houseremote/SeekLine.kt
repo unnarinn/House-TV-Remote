@@ -40,7 +40,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -282,6 +281,7 @@ fun CacheDrawScope.position(
             startX = start,
             endX = start + Sizes.seekStart.toPx(),
         )
+    val tint = Tint()
     val bar = Path()
     return { middle, there, strength ->
         val alpha = there * strength
@@ -290,7 +290,7 @@ fun CacheDrawScope.position(
         val end = Offset(start + width * look.seek.part, middle)
         val thick = lerp(Sizes.line.toPx(), Sizes.litLine.toPx(), pull)
         val line = Size(end.x - start, thick)
-        drawRect(fadingIn, Offset(start, middle - thick / 2), line, alpha, colorFilter = ColorFilter.tint(look.played))
+        drawRect(fadingIn, Offset(start, middle - thick / 2), line, alpha, colorFilter = tint.of(look.played))
         if (pull > 0f) light(light, end, Sizes.dotLight.toPx(), Sizes.lineLight.toPx(), DOT_LIGHT * pull * alpha)
         val radius = Sizes.dot.toPx() / 2 * lerp(1f, PULLED_DOT, pull)
         if (pause == 0f) {
@@ -408,7 +408,7 @@ private fun BoxScope.Time(
         Words(
             text,
             Type.time,
-            shown,
+            { shown },
             Modifier.clearAndSetSemantics {}
                 .graphicsLayer {
                     alpha = strength()

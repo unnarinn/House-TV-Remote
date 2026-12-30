@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
@@ -90,8 +91,11 @@ fun Status.word() =
         Status.NotPaired -> stringResource(R.string.pair_again)
     }
 
-/** What the keys of a remote do. On a card they do nothing. */
-class RemoteActions(
+/**
+ * What the keys of a remote do. Those with the same functions are equal, so that a new one does not compose the remote
+ * again.
+ */
+data class RemoteActions(
     val onKey: (Int, Press) -> Unit = { _, _ -> },
     val onVoice: () -> Unit = {},
     val onKeyboard: () -> Unit = {},
@@ -100,6 +104,12 @@ class RemoteActions(
     val onSelector: (Press) -> Unit = {},
     val onSelectorPressed: (Boolean) -> Unit = {},
 )
+
+/**
+ * On a card the keys do nothing. All cards share this one, because on Android another one would have functions of its
+ * own and not be equal to it.
+ */
+private val NoActions = RemoteActions()
 
 /** The phone's keyboard is not one of them. */
 private val bars
@@ -122,8 +132,8 @@ fun TvRemote(
     open: Panel? = null,
     hasField: Boolean = false,
     loudness: () -> Float = { 0f },
-    actions: RemoteActions = RemoteActions(),
-    spots: SpotLook = SpotLook(),
+    actions: RemoteActions = NoActions,
+    spots: SpotLook,
     onHead: (Int) -> Unit = {},
     underHead: @Composable (Status?) -> Unit = {},
 ) {
@@ -135,7 +145,7 @@ fun TvRemote(
     val isFirst = tv == null && open == null
     val first = animateFloatAsState(if (isFirst) 1f else 0f, tween(300, easing = Settle), label = "first")
     val lit by animateFloatAsState(if (status == Status.Connected) 1f else 0f, tween(300), label = "lit")
-    val greys = between(look.notConnected, look.connected, lit)
+    val greys = remember(look) { FadingGreys(look.notConnected, look.connected) { lit } }
     val tvColor = look.of(tv?.saved)
     val breath = breath(tv, status)
     // A question has a black of its own over everything.
@@ -226,7 +236,7 @@ fun TvRemote(
                         greys,
                         circle,
                         breath,
-                        voice = if (listening) Voice(tvColor, lit, loudness) else null,
+                        voice = if (listening) Voice(tvColor, { lit }, loudness) else null,
                         hasField,
                         actions,
                         spots,
@@ -327,17 +337,17 @@ fun Modifier.breathing(breath: () -> Float) = graphicsLayer {
 private fun RoundKey(
     icon: Int,
     label: String,
-    greys: Greys,
+    greys: FadingGreys,
     modifier: Modifier = Modifier,
-    color: Color = greys.icon,
-    pressedColor: Color = greys.pressedIcon,
-    line: () -> Color = { Color.Transparent },
+    color: ColorProducer = greys.icon,
+    pressedColor: ColorProducer = greys.pressedIcon,
+    line: ColorProducer = NoColor,
     onKey: (Press) -> Unit,
 ) =
     Key(
         label,
         modifier.size(Sizes.top),
-        greys.pressedRound.copy(alpha = 0f),
+        { greys.pressedRound().copy(alpha = 0f) },
         greys.pressedRound,
         round = true,
         line = line,
@@ -348,7 +358,7 @@ private fun RoundKey(
 
 /** Its edge lights up for a moment on each press, like the light on a real remote. */
 @Composable
-private fun PowerKey(greys: Greys, modifier: Modifier, onPress: () -> Unit) {
+private fun PowerKey(greys: FadingGreys, modifier: Modifier, onPress: () -> Unit) {
     var presses by remember { mutableIntStateOf(0) }
     val light = remember { Animatable(0f) }
     LaunchedEffect(presses) { if (presses > 0) light.animateTo(0f, pulse(light.value)) }
@@ -357,7 +367,7 @@ private fun PowerKey(greys: Greys, modifier: Modifier, onPress: () -> Unit) {
             Modifier.matchParentSize().outside(CircleShape).dropShadow(CircleShape) {
                 radius = Sizes.light.toPx()
                 spread = -Sizes.lightInwards.toPx()
-                color = greys.power
+                color = greys.power()
                 alpha = light.value
             },
         )
@@ -367,7 +377,7 @@ private fun PowerKey(greys: Greys, modifier: Modifier, onPress: () -> Unit) {
             greys,
             color = greys.power,
             pressedColor = greys.power,
-            line = { greys.power.copy(alpha = light.value) },
+            line = { greys.power().copy(alpha = light.value) },
         ) {
             presses++
             onPress()
@@ -412,13 +422,13 @@ private fun Selector(
             tween(300),
             label = "text",
         )
-    val pressed = look.connected.pressedArrow.let { it.copy(alpha = it.alpha * first()) }
+    val pressed = ColorProducer { look.connected.pressedArrow.let { it.copy(alpha = it.alpha * first()) } }
     // Nothing shows where the button ends, and round corners would cut into a long name.
     val corner = if (first() > 0f) firstTvCorner(first()) else 0.dp
     FirstTv(color, first, modifier) {
         Key(
             listOfNotNull(name, word).joinToString(),
-            color = pressed.copy(alpha = 0f),
+            color = { pressed().copy(alpha = 0f) },
             pressedColor = pressed,
             corner = corner,
             pressedCorner = corner,
@@ -437,18 +447,18 @@ private fun Selector(
                             Icon(
                                 R.drawable.add,
                                 FirstTvParts.plus * first(),
-                                text,
+                                { text },
                                 Modifier.padding(bottom = FirstTvParts.underPlus * first()),
                             )
-                        Words(name, Type.tvName, text, least = Type.leastTvName)
-                        if (word != null) Words(word, Type.state, look.underTvName)
+                        Words(name, Type.tvName, { text }, least = Type.leastTvName)
+                        if (word != null) Words(word, Type.state, { look.underTvName })
                     }
                 },
                 arrow = {
                     Icon(
                         R.drawable.down,
                         Sizes.topIcon,
-                        text,
+                        { text },
                         Modifier.graphicsLayer {
                             rotationZ = turn
                             alpha = ARROW_STRENGTH * leftOnCard(card()) * (1 - first())
@@ -476,7 +486,7 @@ private fun moving(to: Dp, everythingElse: Any): State<Dp> =
 @Composable
 private fun Remote(
     tv: Tv?,
-    greys: Greys,
+    greys: FadingGreys,
     circle: Color?,
     breath: () -> Float,
     voice: Voice?,
@@ -565,7 +575,7 @@ private fun Remote(
 @Composable
 private fun Keys(
     scale: Float,
-    greys: Greys,
+    greys: FadingGreys,
     breath: () -> Float,
     voice: Voice?,
     eclipse: Eclipse,
@@ -581,7 +591,7 @@ private fun Keys(
         iconSize: Dp,
         label: String,
         place: Modifier,
-        light: Color = Color.Transparent,
+        light: ColorProducer = NoColor,
         hold: Hold = Hold.No,
         onKey: (Press) -> Unit,
     ) =

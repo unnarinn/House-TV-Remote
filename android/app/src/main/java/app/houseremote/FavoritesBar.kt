@@ -9,7 +9,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,9 +18,9 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
@@ -36,14 +35,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -57,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
@@ -72,7 +75,7 @@ private fun barShape(isFirst: Boolean, isLast: Boolean): Shape {
 
 /** The favorites of [tv]'s remote. [scale] is how much of their size the keys of that have. */
 @Composable
-fun FavoritesBar(tv: Tv, scale: Float, greys: Greys, look: SpotLook, card: () -> Float, breath: () -> Float) {
+fun FavoritesBar(tv: Tv, scale: Float, greys: FadingGreys, look: SpotLook, card: () -> Float, breath: () -> Float) {
     val size = tv.saved.favorites.size
     // It shrinks with the bar, but not to less than the icon of a key.
     val appIcon = (Sizes.barAppIcon * scale).coerceAtLeast(Sizes.barIcon)
@@ -92,7 +95,7 @@ private fun RowScope.Favorite(
     index: Int,
     shape: Shape,
     appIcon: Dp,
-    greys: Greys,
+    greys: FadingGreys,
     bar: SpotLook,
     card: () -> Float,
 ) {
@@ -117,8 +120,8 @@ private fun RowScope.Favorite(
                 .then(mark)
                 .clip(shape)
                 // On a card, an empty place has only its line.
-                .drawBehind { drawRect(greys.button, alpha = if (key == null) 1 - card() else 1f) },
-            greys.pressedRound.copy(alpha = 0f),
+                .drawBehind { drawRect(greys.button(), alpha = if (key == null) 1 - card() else 1f) },
+            { greys.pressedRound().copy(alpha = 0f) },
             greys.pressedRound,
             corner = 0.dp,
             pressedCorner = 0.dp,
@@ -127,7 +130,7 @@ private fun RowScope.Favorite(
         ) { pressed ->
             Box(Modifier.growing(key), Alignment.Center) {
                 val color = if (pressed) greys.pressedIcon else greys.icon
-                if (key == null) Icon(R.drawable.add, Sizes.emptyBarIcon, if (isBeingFilled) plain else look.quiet)
+                if (key == null) Icon(R.drawable.add, Sizes.emptyBarIcon, { if (isBeingFilled) plain else look.quiet })
                 else FavoriteSign(key, tv.saved.favorites.size, appIcon, color, greys.logo)
             }
         }
@@ -136,7 +139,7 @@ private fun RowScope.Favorite(
 
 /** The icon of an app, or its name when it has none, and the icon of a key or its sign. */
 @Composable
-private fun FavoriteSign(key: OwnKey, places: Int, appIcon: Dp, color: Color, logo: Float) {
+private fun FavoriteSign(key: OwnKey, places: Int, appIcon: Dp, color: ColorProducer, logo: () -> Float) {
     if (key.app != null)
         return AppIcon(key.app.id, appIcon, strength = logo) {
             BarWords(key.app.name, Type.barName(places), color)
@@ -150,13 +153,14 @@ private fun FavoriteSign(key: OwnKey, places: Int, appIcon: Dp, color: Color, lo
 
 /** On more lines and smaller than [style] when it does not fit otherwise. */
 @Composable
-private fun BarWords(text: String, style: TextStyle, color: Color) =
+private fun BarWords(text: String, style: TextStyle, color: ColorProducer) =
     BasicText(
         text,
         Modifier.padding(horizontal = Sizes.besideBarName),
-        style.copy(color = color, textAlign = TextAlign.Center),
+        style.copy(textAlign = TextAlign.Center),
         maxLines = 3,
         overflow = TextOverflow.Ellipsis,
+        color = color,
         autoSize = remember(style) { WholeWords(style.fontSize, Sizes.leastWords) },
     )
 
@@ -234,8 +238,11 @@ private fun BarSwitch(tv: Tv, onTurn: () -> Unit) {
         Modifier.fillMaxWidth()
             .height(Sizes.setting)
             .semantics { toggleableState = ToggleableState(isOn) }
-            .clip(RoundedCornerShape(Sizes.settingCorner, Sizes.settingCorner, under, under)),
-        look.raised,
+            .graphicsLayer {
+                shape = RoundedCornerShape(Sizes.settingCorner, Sizes.settingCorner, under, under)
+                clip = true
+            },
+        { look.raised },
         corner = 0.dp,
         pressedCorner = 0.dp,
         onKey = { onTurn() },
@@ -244,14 +251,20 @@ private fun BarSwitch(tv: Tv, onTurn: () -> Unit) {
             Modifier.fillMaxWidth().padding(start = Sizes.settingSide, end = Sizes.switchEnd),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Words(name, Type.setting, look.ink, Modifier.weight(1f))
+            Words(name, Type.setting, { look.ink }, Modifier.weight(1f))
             Box(
-                Modifier.size(Sizes.switchWidth, Sizes.switch).background(track, CircleShape),
+                Modifier.size(Sizes.switchWidth, Sizes.switch).drawBehind {
+                    drawRoundRect(track, cornerRadius = CornerRadius(size.height / 2))
+                },
                 Alignment.CenterStart,
             ) {
                 val gap = (Sizes.switch - Sizes.switchDot) / 2
-                val from = lerp(gap, Sizes.switchWidth - Sizes.switchDot - gap, on)
-                Box(Modifier.padding(start = from).size(Sizes.switchDot).background(dot, CircleShape))
+                val end = Sizes.switchWidth - Sizes.switchDot - gap
+                Box(
+                    Modifier.offset { IntOffset(lerp(gap, end, on).roundToPx(), 0) }
+                        .size(Sizes.switchDot)
+                        .drawBehind { drawCircle(dot) },
+                )
             }
         }
     }
@@ -278,13 +291,13 @@ private fun <T> Choices(
             Key(
                 word(each),
                 Modifier.weight(1f).height(Sizes.choice).semantics { selected = isChosen }.clip(shape),
-                if (isChosen) color.fill else look.raised,
+                { if (isChosen) color.fill else look.raised },
                 corner = 0.dp,
                 pressedCorner = 0.dp,
                 onKey = { onPick(each) },
             ) {
                 val style = if (isLast) Type.choice else Type.setting
-                Words(word(each), style, if (isChosen) color.onFill else look.ink, lines = 2)
+                Words(word(each), style, { if (isChosen) color.onFill else look.ink }, lines = 2)
             }
         }
     }

@@ -52,7 +52,7 @@ private val Round = listOf(0f to 1f, .2f to .55f, .45f to .95f, .7f to .5f, 1f t
  * What the TV listens to. [loudness] is from 0 to 1. [lit] is how much of its [color] the remote shows: from 0, muted
  * as on a TV that is off, to 1.
  */
-class Voice(val color: TvColor, val lit: Float, val loudness: () -> Float)
+class Voice(val color: TvColor, val lit: () -> Float, val loudness: () -> Float)
 
 /**
  * While the TV listens, Select goes dark and the voice is the light behind it. [cover] is how much of Select is dark,
@@ -112,7 +112,7 @@ private fun Color.part(part: Float) = copy(alpha = part)
 
 /** How much of the light is left. */
 val Voice.strength
-    get() = lerp(MUTED, 1f, lit)
+    get() = lerp(MUTED, 1f, lit())
 
 /** The light that falls on the D-pad. How it fades depends on the loudness, so it is another one in every frame. */
 fun DrawScope.drawGlow(eclipse: Eclipse) {

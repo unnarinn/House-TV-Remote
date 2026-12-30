@@ -29,12 +29,12 @@ fun ColumnScope.CodeEntry(panel: Panel.Code, remotes: Remotes) {
     val tvs by remotes.tvs.collectAsState()
     val current by remotes.current.collectAsState()
     val tv = tvs.find { it.isMeantBy(panel.tv) } ?: current // a new TV has no colour yet
-    Words(panel.tv.name, Type.sheetTitle, look.ink)
+    Words(panel.tv.name, Type.sheetTitle, { look.ink })
     Spacer(Modifier.height(Sizes.sheetTextGap))
     Words(
         stringResource(if (panel.wrong) R.string.wrong_code else R.string.enter_code),
         Type.sheetText,
-        look.quiet,
+        { look.quiet },
         lines = 2,
     )
     Spacer(Modifier.height(Sizes.aboveBoxes))
@@ -57,7 +57,7 @@ private fun Boxes(panel: Panel.Code, tint: Color) {
                     .border(Sizes.boxLine, if (next) tint else Color.Transparent, shape),
                 Alignment.Center,
             ) {
-                panel.code.getOrNull(i)?.let { Words(it.toString(), Type.code, look.ink) }
+                panel.code.getOrNull(i)?.let { Words(it.toString(), Type.code, { look.ink }) }
             }
         }
     }
@@ -73,21 +73,21 @@ private fun CodeKeys(rows: List<String>, remotes: Remotes) {
             for (letter in row) Key(
                 letter.toString(),
                 Modifier.weight(1f).height(Sizes.codeKey),
-                look.raised,
+                { look.raised },
                 pressedCorner = Sizes.pressedCodeKey,
                 onKey = { remotes.type(letter) },
             ) {
-                Words(letter.toString(), Type.codeKey, look.ink)
+                Words(letter.toString(), Type.codeKey, { look.ink })
             }
             if (row.length < CODE_LENGTH)
                 Key(
                     stringResource(R.string.erase),
                     Modifier.weight(2f).height(Sizes.codeKey),
-                    look.raised,
+                    { look.raised },
                     pressedCorner = Sizes.pressedCodeKey,
                     onKey = { remotes.erase() },
                 ) {
-                    Icon(R.drawable.erase, Sizes.eraseIcon, look.ink)
+                    Icon(R.drawable.erase, Sizes.eraseIcon, { look.ink })
                 }
         }
     }

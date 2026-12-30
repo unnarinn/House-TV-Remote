@@ -12,6 +12,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
@@ -52,7 +53,7 @@ private const val LEAST_HIGH = .25f
  */
 @Composable
 fun Modifier.nameLine(
-    grey: Color,
+    grey: ColorProducer,
     color: TvColor,
     isConnected: Boolean,
     held: () -> Float,
@@ -65,16 +66,19 @@ fun Modifier.nameLine(
     val lit by animateColorAsState(if (isConnected) color.underHeld else color.nameOff, tween(300), label = "lit line")
     val glow by animateFloatAsState(if (isConnected) 1f else MUTED_LIGHT, tween(300), label = "glow")
     val screen = LocalLook.current.screen
-    // Everything that moves is left to the drawing, so that holding the name makes no new gradients.
+    // Everything that moves or changes colour is left to the drawing, so that neither makes new gradients.
     return drawWithCache {
-        val greyLine = fadingLine(grey, GREY_ENDS)
-        val colorLine = fadingLine(rest, COLOR_ENDS, COLOR_FROM)
-        val litLine = fadingLine(lit, LIT_ENDS)
-        val greySeek = fadingLine(grey, SEEK_ENDS)
+        val greyLine = fadingLine(GREY_ENDS)
+        val colorLine = fadingLine(COLOR_ENDS, COLOR_FROM)
+        val litLine = fadingLine(LIT_ENDS)
+        val greySeek = fadingLine(SEEK_ENDS)
         val short = 1 - 2 * Sizes.besideSeek.toPx() / size.width
         val light =
             Brush.radialGradient(listOf(color.nameGlow, color.nameGlow.copy(alpha = 0f)), Offset.Zero, size.width / 2)
         val position = position(seek, light, screen)
+        val greyTint = Tint()
+        val colorTint = Tint()
+        val litTint = Tint()
         onDrawBehind {
             val part = held() * (1 - card())
             val top = size.height + lerp(Sizes.toLine, CardParts.toLine, card()).toPx()
@@ -83,11 +87,12 @@ fun Modifier.nameLine(
             val narrow = seek.narrow(held(), card())
             val there = seek.there(held(), card())
             val left = strength() * seek.strength
+            val inGrey = greyTint.of(grey())
             scale(lerp(1f, short, narrow), 1f) {
-                drawRect(greyLine, Offset(0f, top), line, left * (1 - narrow))
-                if (narrow > 0f) drawRect(greySeek, Offset(0f, top), line, left * narrow)
+                drawRect(greyLine, Offset(0f, top), line, left * (1 - narrow), colorFilter = inGrey)
+                if (narrow > 0f) drawRect(greySeek, Offset(0f, top), line, left * narrow, colorFilter = inGrey)
             }
-            drawRect(colorLine, Offset(0f, top), line, left * (1 - there))
+            drawRect(colorLine, Offset(0f, top), line, left * (1 - there), colorFilter = colorTint.of(rest))
             if (there > 0f) position(middle, there, left)
             if (part == 0f) return@onDrawBehind
 
@@ -107,23 +112,27 @@ fun Modifier.nameLine(
             val lineLight = Sizes.lineLight.toPx()
             light(light, Offset(size.width / 2, middle), size.width / 2 * part, lineLight, LINE_LIGHT * glow * alpha)
             val thick = lerp(Sizes.line, Sizes.litLine, part).toPx()
-            scale(part, 1f) { drawRect(litLine, Offset(0f, middle - thick / 2), Size(size.width, thick), alpha) }
+            val place = Offset(0f, middle - thick / 2)
+            scale(part, 1f) {
+                drawRect(litLine, place, Size(size.width, thick), alpha, colorFilter = litTint.of(lit))
+            }
         }
     }
 }
 
-/** From [aside] on, a part of the whole width, to as far from the other end. Each of its [ends] fades out. */
-private fun CacheDrawScope.fadingLine(color: Color, ends: Float, aside: Float = 0f): Brush {
-    val none = color.copy(alpha = 0f)
-    return Brush.horizontalGradient(
-        0f to none,
-        ends to color,
-        1 - ends to color,
-        1f to none,
+/**
+ * From [aside] on, a part of the whole width, to as far from the other end. Each of its [ends] fades out. It gets its
+ * colour when it is drawn, so that another one makes no new gradient.
+ */
+private fun CacheDrawScope.fadingLine(ends: Float, aside: Float = 0f) =
+    Brush.horizontalGradient(
+        0f to Color.Transparent,
+        ends to Color.Black,
+        1 - ends to Color.Black,
+        1f to Color.Transparent,
         startX = size.width * aside,
         endX = size.width * (1 - aside),
     )
-}
 
 /** An ellipse of [light], which was made for half the width, with its [middle] there. It reaches [wide] and [high]. */
 fun DrawScope.light(light: Brush, middle: Offset, wide: Float, high: Float, alpha: Float) {

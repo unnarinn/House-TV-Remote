@@ -21,7 +21,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -71,13 +71,15 @@ private val Louder = listOf(600f, 432f, 240f)
  * up round it as the TV starts to listen, and back down when it has heard enough.
  */
 @Composable
-fun VoiceKey(modifier: Modifier, greys: Greys, voice: Voice?, eclipse: Eclipse, onVoice: () -> Unit) {
+fun VoiceKey(modifier: Modifier, greys: FadingGreys, voice: Voice?, eclipse: Eclipse, onVoice: () -> Unit) {
     val listens = voice != null
     val on by animateFloatAsState(if (listens) 1f else 0f, tween(140), label = "voice")
     val last = eclipse.voice // the colours it fades from
-    val surface = last?.run { lerp(greys.button, color.fill, lit * on) } ?: greys.button
-    val line = last?.run { lerp(color.line, color.fill, lit).copy(alpha = on) } ?: Color.Transparent
-    val icon = last?.run { lerp(greys.icon, lerp(color.muted, color.onFill, lit), on) } ?: greys.icon
+    val surface = ColorProducer { last?.run { lerp(greys.button(), color.fill, lit() * on) } ?: greys.button() }
+    val line = ColorProducer { last?.run { lerp(color.line, color.fill, lit()).copy(alpha = on) } ?: Color.Transparent }
+    val icon = ColorProducer {
+        last?.run { lerp(greys.icon(), lerp(color.muted, color.onFill, lit()), on) } ?: greys.icon()
+    }
     val out = remember { Animatable(0f) }
     val back = remember { Animatable(0f) }
     val current by rememberUpdatedState(listens)
@@ -97,7 +99,7 @@ fun VoiceKey(modifier: Modifier, greys: Greys, voice: Voice?, eclipse: Eclipse, 
         modifier.semantics { selected = listens },
         surface,
         greys.pressed,
-        line = { line },
+        line = line,
         hold = Hold.Repeat,
         over = { shape ->
             if (last != null) {
@@ -113,21 +115,23 @@ fun VoiceKey(modifier: Modifier, greys: Greys, voice: Voice?, eclipse: Eclipse, 
 
 /** The icon, whose head turns into bars. At rest it looks like the one in voice.xml. */
 @Composable
-private fun Mic(eclipse: Eclipse, color: Color) {
+private fun Mic(eclipse: Eclipse, color: ColorProducer) {
     val stand = painterResource(R.drawable.voice_stand)
+    val tint = remember { Tint() }
     Canvas(Modifier.size(Sizes.backIcon)) {
         val unit = size.width / ICON
         val bars = eclipse.bars
         val level = eclipse.level
+        val ink = color()
         translate(top = -90 * unit * bars) {
-            with(stand) { draw(size, (1 - 2.2f * bars).coerceAtLeast(0f), ColorFilter.tint(color)) }
+            with(stand) { draw(size, (1 - 2.2f * bars).coerceAtLeast(0f), tint.of(ink)) }
         }
         for (place in if (bars > 0f) -2..2 else 0..0) {
             val far = abs(place)
             val silent = 88 + 16 * (1 - level) * (1 + sin(3.4f * eclipse.seconds - .8f * far))
             val bar = Size(lerp(240f, 88f, bars), lerp(480f, silent + level * Louder[far], bars)) * unit
             val middle = Offset(480 + 158 * place * bars, lerp(320f, 480f, bars)) * unit
-            drawRoundRect(color, middle - bar.center, bar, CornerRadius(bar.width / 2))
+            drawRoundRect(ink, middle - bar.center, bar, CornerRadius(bar.width / 2))
         }
     }
 }
@@ -158,10 +162,11 @@ private fun DrawScope.drawRun(
         return run * softEnd + flash * exp(-((1 - way) / .2f).pow(2))
     }
 
+    val most = strength * voice.strength
     val places =
         List(PLACES + 1) {
             val round = (it / PLACES.toFloat() - BOTTOM).mod(1f)
-            (bright(turn(2 * min(round, 1 - round))) * strength * voice.strength).coerceAtMost(1f)
+            (bright(turn(2 * min(round, 1 - round))) * most).coerceAtMost(1f)
         }
     fun paint(color: Color) = Brush.sweepGradient(places.map { color.copy(alpha = it) })
 

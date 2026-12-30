@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +68,9 @@ import kotlinx.coroutines.flow.drop
 /** Where the row of colours begins on the colour wheel. */
 private const val FIRST_HUE = 200
 
+/** The places in [TvHues] in the order of that row. */
+private val HuesInARow = TvHues.indices.sortedBy { (TvHues[it] - FIRST_HUE).mod(360) }
+
 /** The part of the way in which a page that grows out of its button becomes solid. */
 private const val SOLID_AFTER = .2f
 
@@ -74,20 +78,7 @@ private const val SOLID_AFTER = .2f
 @Composable
 fun ColumnScope.RemoteSettings(tv: Tv, remotes: Remotes) {
     val look = LocalLook.current
-    val tint by animateColorAsState(look.of(tv.saved).plain, tween(300), label = "tint")
-    val name = remember(tv) { TextFieldState(tv.name) }
-    LaunchedEffect(tv) { snapshotFlow { name.text.toString() }.drop(1).collect { remotes.rename(tv, it) } }
-    val spokenName = stringResource(R.string.name)
-    val focus = LocalFocusManager.current
-    BasicTextField(
-        name,
-        Modifier.fillMaxWidth().padding(horizontal = Sizes.nameSide).semantics { contentDescription = spokenName },
-        textStyle = Type.remoteName.copy(color = tint),
-        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-        onKeyboardAction = { focus.clearFocus() },
-        lineLimits = TextFieldLineLimits.SingleLine,
-        cursorBrush = SolidColor(tint),
-    )
+    NameField(tv, remotes)
     Spacer(Modifier.height(Sizes.underName))
     Row(
         Modifier.fillMaxWidth()
@@ -96,7 +87,7 @@ fun ColumnScope.RemoteSettings(tv: Tv, remotes: Remotes) {
             .padding(horizontal = Sizes.swatches),
     ) {
         val names = stringArrayResource(R.array.colours)
-        for (color in TvHues.indices.sortedBy { (TvHues[it] - FIRST_HUE).mod(360) }) Swatch(
+        for (color in HuesInARow) Swatch(
             names[color],
             look.tvs[color].plain,
             isChosen = color == tv.saved.color,
@@ -112,14 +103,33 @@ fun ColumnScope.RemoteSettings(tv: Tv, remotes: Remotes) {
     }
 }
 
+/** On its own, because a text field has to be composed again for every frame in which its colour changes. */
+@Composable
+private fun NameField(tv: Tv, remotes: Remotes) {
+    val tint by animateColorAsState(LocalLook.current.of(tv.saved).plain, tween(300), label = "tint")
+    val name = remember(tv) { TextFieldState(tv.name) }
+    LaunchedEffect(tv) { snapshotFlow { name.text.toString() }.drop(1).collect { remotes.rename(tv, it) } }
+    val spokenName = stringResource(R.string.name)
+    val focus = LocalFocusManager.current
+    BasicTextField(
+        name,
+        Modifier.fillMaxWidth().padding(horizontal = Sizes.nameSide).semantics { contentDescription = spokenName },
+        textStyle = Type.remoteName.copy(color = tint),
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+        onKeyboardAction = { focus.clearFocus() },
+        lineLimits = TextFieldLineLimits.SingleLine,
+        cursorBrush = SolidColor(tint),
+    )
+}
+
 @Composable
 private fun RowScope.Swatch(name: String, color: Color, isChosen: Boolean, onPick: () -> Unit) {
     val chosen by animateFloatAsState(if (isChosen) 1f else 0f, tween(300, easing = Bounce), label = "swatch")
     Key(
         name,
         Modifier.weight(1f).fillMaxHeight().semantics { selected = isChosen },
-        Color.Transparent,
-        Color.Transparent,
+        NoColor,
+        NoColor,
         round = true,
         onKey = { onPick() },
     ) {
@@ -143,11 +153,12 @@ private fun Setting(
     surface: Color,
     leadsOn: Boolean = false,
     onPick: () -> Unit,
-) =
+) {
+    val look = LocalLook.current
     Key(
         name,
         Modifier.fillMaxWidth().height(Sizes.setting),
-        surface,
+        { surface },
         corner = Sizes.settingCorner,
         pressedCorner = Sizes.settingCorner,
         onKey = { onPick() },
@@ -157,18 +168,20 @@ private fun Setting(
             Arrangement.spacedBy(Sizes.settingGap),
             Alignment.CenterVertically,
         ) {
-            Icon(icon, Sizes.settingIcon, color)
-            Words(name, Type.setting, color, Modifier.weight(1f))
-            if (leadsOn) Icon(R.drawable.right, Sizes.settingIcon, LocalLook.current.quiet)
+            Icon(icon, Sizes.settingIcon, { color })
+            Words(name, Type.setting, { color }, Modifier.weight(1f))
+            if (leadsOn) Icon(R.drawable.right, Sizes.settingIcon, { look.quiet })
         }
     }
+}
 
 /** The app's own settings, on a page that grows out of the [button] that opens it. */
 @Composable
 fun AppSettings(panel: Panel.AppSettings?, button: Rect, remotes: Remotes) {
     val look = LocalLook.current
     val open by animateFloatAsState(if (panel != null) 1f else 0f, tween(450, easing = Zoom), label = "page")
-    if (open == 0f && panel == null) return
+    val isGone by remember { derivedStateOf { open == 0f } }
+    if (isGone && panel == null) return
     var last by remember { mutableStateOf(Panel.AppSettings()) }
     if (panel != null) last = panel // what is on the page while it closes
     val spoken = stringResource(R.string.app_settings)
@@ -190,16 +203,16 @@ fun AppSettings(panel: Panel.AppSettings?, button: Rect, remotes: Remotes) {
                 Key(
                     close,
                     Modifier.size(Sizes.top),
-                    look.connected.button,
-                    look.raised,
+                    { look.connected.button },
+                    { look.raised },
                     round = true,
                     onKey = { remotes.closePanel() },
                 ) {
-                    Icon(if (licences) R.drawable.back else R.drawable.close, Sizes.topIcon, look.connected.icon)
+                    Icon(if (licences) R.drawable.back else R.drawable.close, Sizes.topIcon, { look.connected.icon })
                 }
                 Spacer(Modifier.height(Sizes.aboveTitle))
                 val title = stringResource(if (licences) R.string.licences else R.string.app_settings)
-                Words(title, Type.pageTitle, look.ink, Modifier.padding(horizontal = Sizes.nameSide))
+                Words(title, Type.pageTitle, { look.ink }, Modifier.padding(horizontal = Sizes.nameSide))
                 Spacer(Modifier.height(Sizes.underTitle))
                 if (licences) Licences()
                 else
@@ -234,8 +247,8 @@ private fun Licence(covers: String, @RawRes file: Int) {
     val resources = LocalResources.current
     val text = remember(file) { resources.openRawResource(file).bufferedReader().use { it.readText() }.unwrapped() }
     Column(verticalArrangement = Arrangement.spacedBy(Sizes.underName)) {
-        Words(covers, Type.setting, look.ink, lines = Int.MAX_VALUE)
-        Words(text, Type.licence, look.quiet, lines = Int.MAX_VALUE)
+        Words(covers, Type.setting, { look.ink }, lines = Int.MAX_VALUE)
+        Words(text, Type.licence, { look.quiet }, lines = Int.MAX_VALUE)
     }
 }
 

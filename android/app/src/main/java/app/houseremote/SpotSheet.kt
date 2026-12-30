@@ -55,7 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.compositeOver
@@ -116,7 +116,7 @@ fun Place.title() =
 
 /** The icon of a key, or its sign. */
 @Composable
-fun KeySign(key: TvKey, size: Dp, color: Color, signStyle: (String) -> TextStyle) {
+fun KeySign(key: TvKey, size: Dp, color: ColorProducer, signStyle: (String) -> TextStyle) {
     if (key.icon != null) return Icon(key.icon, size, color)
     val sign = stringResource(key.sign)
     Words(sign, signStyle(sign), color)
@@ -127,10 +127,10 @@ fun KeySign(key: TvKey, size: Dp, color: Color, signStyle: (String) -> TextStyle
 fun AppSign(
     app: TvApp,
     size: Dp,
-    color: Color,
+    color: ColorProducer,
     signStyle: (String) -> TextStyle,
     modifier: Modifier = Modifier,
-    strength: Float = 1f,
+    strength: () -> Float = { 1f },
 ) =
     AppIcon(app.id, size, modifier, strength) {
         val letter = app.name.take(1)
@@ -138,8 +138,10 @@ fun AppSign(
     }
 
 @Composable
-private fun Title(text: String, modifier: Modifier = Modifier) =
-    Words(text, Type.heading, LocalLook.current.quiet, modifier.padding(start = Sizes.besideHeading))
+private fun Title(text: String, modifier: Modifier = Modifier) {
+    val look = LocalLook.current
+    Words(text, Type.heading, { look.quiet }, modifier.padding(start = Sizes.besideHeading))
+}
 
 /**
  * All keys, to put one at [place]. With [panel], the apps of its TV come first. Until it has any, "App" leads there.
@@ -219,9 +221,9 @@ fun SearchField(text: TextFieldState) {
         cursorBrush = SolidColor(look.ink),
         decorator = { letters ->
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sizes.searchGap), Alignment.CenterVertically) {
-                Icon(R.drawable.search, Sizes.searchIcon, look.quiet)
+                Icon(R.drawable.search, Sizes.searchIcon, { look.quiet })
                 Box(Modifier.weight(1f)) {
-                    if (text.text.isEmpty()) Words(spoken, Type.search, look.quiet)
+                    if (text.text.isEmpty()) Words(spoken, Type.search, { look.quiet })
                     letters()
                 }
             }
@@ -237,7 +239,7 @@ private fun KeyTile(key: TvKey, chosen: TvColor?, onPick: () -> Unit) {
     Key(
         name,
         Modifier.fillMaxWidth().height(Sizes.keyTile).semantics { selected = chosen != null },
-        chosen?.fill ?: look.raised,
+        { chosen?.fill ?: look.raised },
         corner = Sizes.tileCorner,
         pressedCorner = Sizes.pressedTile,
         onKey = { onPick() },
@@ -247,11 +249,11 @@ private fun KeyTile(key: TvKey, chosen: TvColor?, onPick: () -> Unit) {
             Arrangement.spacedBy(Sizes.underSign),
             Alignment.CenterHorizontally,
         ) {
-            val ink = chosen?.onFill ?: look.ink
+            val ink = ColorProducer { chosen?.onFill ?: look.ink }
             if (key.isItsSign) {
                 Words(name, Type.tileSign, ink, lines = 2)
             } else {
-                KeySign(key, Sizes.tileIcon, chosen?.onFill ?: look.connected.icon) { Type.tileSign }
+                KeySign(key, Sizes.tileIcon, { chosen?.onFill ?: look.connected.icon }) { Type.tileSign }
                 Words(name, Type.tileName, ink, lines = 2)
             }
         }
@@ -323,20 +325,20 @@ private fun KeyAndTv(
             BlockRow(name, Modifier.clip(top), onKey, end) {
                 if (app != null || !key.isItsSign)
                     Box(Modifier.widthIn(min = Sizes.blockIcon)) {
-                        if (app == null) KeySign(key, Sizes.blockIcon, look.connected.icon) { Type.ownKey }
-                        else AppSign(app, Sizes.blockAppIcon, look.connected.icon, { Type.ownKey })
+                        if (app == null) KeySign(key, Sizes.blockIcon, { look.connected.icon }) { Type.ownKey }
+                        else AppSign(app, Sizes.blockAppIcon, { look.connected.icon }, { Type.ownKey })
                     }
-                Words(name, Type.ownKey, look.ink, Modifier.weight(1f))
+                Words(name, Type.ownKey, { look.ink }, Modifier.weight(1f))
             }
             if (onEmpty != null)
                 Key(
                     stringResource(R.string.remove),
                     Modifier.align(Alignment.CenterEnd).padding(end = Sizes.crossSide).size(Sizes.cross),
-                    look.raised,
+                    { look.raised },
                     round = true,
                     onKey = { onEmpty() },
                 ) {
-                    Icon(R.drawable.close, Sizes.crossIcon, look.quiet)
+                    Icon(R.drawable.close, Sizes.crossIcon, { look.quiet })
                 }
         }
         if (tv != null) {
@@ -350,15 +352,16 @@ private fun KeyAndTv(
 
 @Composable
 private fun Controls(tv: Tv, isAsked: Boolean, modifier: Modifier, onAsk: (Rect) -> Unit) {
-    val color = LocalLook.current.of(tv.saved)
+    val look = LocalLook.current
+    val color = look.of(tv.saved)
     val turn by animateFloatAsState(if (isAsked) 180f else 0f, tween(300, easing = Settle), label = "arrow")
     var row by remember { mutableStateOf(Rect.Zero) }
     val controls = stringResource(R.string.controls)
     Key(
         "$controls ${tv.name}",
         modifier.fillMaxWidth().height(Sizes.blockTv).onPlaced { row = it.boundsInRoot() },
-        color.fill,
-        LocalLook.current.pressedArrow.compositeOver(color.fill),
+        { color.fill },
+        { look.pressedArrow.compositeOver(color.fill) },
         corner = 0.dp,
         pressedCorner = 0.dp,
         onKey = { onAsk(row) },
@@ -368,14 +371,14 @@ private fun Controls(tv: Tv, isAsked: Boolean, modifier: Modifier, onAsk: (Rect)
                 Modifier.padding(horizontal = Sizes.besideBlockTv),
                 Arrangement.spacedBy(Sizes.controlsGap),
             ) {
-                val quiet = color.onFill.copy(alpha = CONTROLS_STRENGTH)
+                val quiet = ColorProducer { color.onFill.copy(alpha = CONTROLS_STRENGTH) }
                 Words(controls, Type.controls, quiet, Modifier.alignByBaseline())
-                Words(tv.name, Type.controlsTv, color.onFill, Modifier.alignByBaseline())
+                Words(tv.name, Type.controlsTv, { color.onFill }, Modifier.alignByBaseline())
             }
             Icon(
                 R.drawable.down,
                 Sizes.blockIcon,
-                color.onFill,
+                { color.onFill },
                 Modifier.align(Alignment.CenterEnd).padding(end = Sizes.besideBlockArrow).graphicsLayer {
                     rotationZ = turn
                 },
@@ -392,8 +395,8 @@ private fun AddKey(modifier: Modifier, onPick: () -> Unit) {
     val look = LocalLook.current
     val name = stringResource(R.string.add_key)
     BlockRow(name, modifier.clip(RoundedCornerShape(Sizes.blockCorner)), onPick) {
-        Icon(R.drawable.add, Sizes.blockIcon, look.quiet)
-        Words(name, Type.ownKey, look.quiet)
+        Icon(R.drawable.add, Sizes.blockIcon, { look.quiet })
+        Words(name, Type.ownKey, { look.quiet })
     }
 }
 
@@ -404,7 +407,7 @@ private fun Usual(modifier: Modifier, onPick: () -> Unit) {
     val name = stringResource(R.string.default_behavior)
     val custom = stringResource(R.string.custom)
     BlockRow("$name, $custom", modifier.clip(RoundedCornerShape(Sizes.blockCorner)), onPick, end = Sizes.crossSide) {
-        Words(name, Type.ownKey, look.quiet, Modifier.weight(1f))
+        Words(name, Type.ownKey, { look.quiet }, Modifier.weight(1f))
         Row(
             Modifier.height(Sizes.cross)
                 .background(look.pressed, CircleShape)
@@ -412,8 +415,8 @@ private fun Usual(modifier: Modifier, onPick: () -> Unit) {
             Arrangement.spacedBy(Sizes.controlsGap),
             Alignment.CenterVertically,
         ) {
-            Icon(R.drawable.add, Sizes.customIcon, look.ink)
-            Words(custom, Type.heading, look.ink)
+            Icon(R.drawable.add, Sizes.customIcon, { look.ink })
+            Words(custom, Type.heading, { look.ink })
         }
     }
 }
@@ -425,11 +428,12 @@ private fun BlockRow(
     onPick: () -> Unit,
     end: Dp = Sizes.blockSide,
     content: @Composable RowScope.() -> Unit,
-) =
+) {
+    val look = LocalLook.current
     Key(
         label,
         modifier.fillMaxWidth().height(Sizes.blockKey),
-        LocalLook.current.raised,
+        { look.raised },
         corner = 0.dp,
         pressedCorner = 0.dp,
         onKey = { onPick() },
@@ -441,6 +445,7 @@ private fun BlockRow(
             content,
         )
     }
+}
 
 /**
  * The paired TVs, to pick the one that a key is for. It looks like the menu of TVs. It stands over or under the row

@@ -71,9 +71,9 @@ fun Popup(question: Question?, remotes: Remotes) {
                     .padding(top = Sizes.popupTop, bottom = Sizes.popupInside),
             ) {
                 val beside = Modifier.padding(horizontal = Sizes.besideHeading)
-                Words(shown.title, Type.question, look.ink, beside, lines = Int.MAX_VALUE)
+                Words(shown.title, Type.question, { look.ink }, beside, lines = Int.MAX_VALUE)
                 Spacer(Modifier.height(Sizes.sheetTextGap))
-                Words(shown.text, Type.explanation, look.quiet, beside, lines = Int.MAX_VALUE)
+                Words(shown.text, Type.explanation, { look.quiet }, beside, lines = Int.MAX_VALUE)
                 Spacer(Modifier.height(Sizes.aboveBoxes))
                 Row(horizontalArrangement = Arrangement.spacedBy(Sizes.sheetGap)) {
                     val color = look.of(shown.tv.saved)
@@ -88,14 +88,15 @@ fun Popup(question: Question?, remotes: Remotes) {
 
 @Composable
 private fun RowScope.AnswerKey(answer: Answer, surface: Color, ink: Color) {
+    val look = LocalLook.current
     val name = stringResource(answer.word)
     Key(
         name,
         Modifier.weight(answer.width).height(Sizes.answer),
-        surface,
-        LocalLook.current.pressedArrow.compositeOver(surface),
+        { surface },
+        { look.pressedArrow.compositeOver(surface) },
         onKey = { answer.onPick() },
     ) {
-        Words(name, Type.answer, ink, lines = 2)
+        Words(name, Type.answer, { ink }, lines = 2)
     }
 }
