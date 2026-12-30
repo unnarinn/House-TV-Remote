@@ -220,6 +220,9 @@ private const val SHIELD = "SHIELD"
  */
 private const val LONG_SEARCH_MS = 20_000L
 
+/** When a search that the phone could not start is tried again. */
+private const val SEARCH_AGAIN_MS = 5_000L
+
 /** All paired TVs, the chosen one, the ones that can be added, and what is open over the remote. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class Remotes(private val context: Context) {
@@ -229,6 +232,7 @@ class Remotes(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val saved = Saved(context)
     private val hops = HopLog(context)
+    private val search = TvSearch(context)
     private val wifi: Wifi
     private val hand: Hand
     private val googleTvApps: GoogleTvApps
@@ -430,7 +434,10 @@ class Remotes(private val context: Context) {
                         delay(LONG_SEARCH_MS)
                         isSearchLong.value = true
                     }
-                    search(context).collect(::found)
+                    while (true) {
+                        search.tvs.collect(::found)
+                        delay(SEARCH_AGAIN_MS)
+                    }
                 }
             }
     }
