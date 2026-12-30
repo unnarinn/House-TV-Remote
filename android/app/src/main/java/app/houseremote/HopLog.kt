@@ -3,6 +3,7 @@ package app.houseremote
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import java.io.File
+import java.io.IOException
 import java.time.LocalDateTime
 
 private const val FULL = 2_000_000L
@@ -20,6 +21,8 @@ class HopLog(context: Context) {
     fun add(line: String) {
         if (!on) return
         if (file.length() > FULL) file.delete()
-        file.appendText("${LocalDateTime.now()} $line\n")
+        try {
+            file.appendText("${LocalDateTime.now()} $line\n")
+        } catch (_: IOException) {} // on a phone without free storage the line is lost
     }
 }

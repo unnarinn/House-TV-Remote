@@ -56,9 +56,7 @@ class IconFiles(private val folder: File) {
 
     fun find(id: String) = File(folder, id).takeIf { it.exists() }
 
-    /**
-     * Keeps the [icon] that a TV has sent for the app [id]. False when it is here already, is empty or cannot be kept.
-     */
+    /** Keeps the [icon] of the app [id]. False when it is here already, is empty or cannot be kept. */
     fun renew(id: String, icon: ByteArray): Boolean {
         if (icon.isEmpty()) return false
         return try {
@@ -71,7 +69,7 @@ class IconFiles(private val folder: File) {
     }
 
     /** All at once, because the icon may be read at the same time. */
-    fun write(id: String, icon: ByteArray) {
+    private fun write(id: String, icon: ByteArray) {
         if (!PackageName.matches(id)) throw IOException("not a package name")
         folder.mkdirs()
         val new = File.createTempFile("icon", null, folder)
@@ -125,7 +123,7 @@ class GooglePlay(private val context: Context) {
         try {
             val icon = load(ICONS + iconPlaces.getOrPut(id) { findIcon(id) } + ICON_SIZE)
             // One that a TV has sent meanwhile goes first.
-            savedIcon(id) ?: BitmapFactory.decodeByteArray(icon, 0, icon.size)?.also { files.write(id, icon) }
+            savedIcon(id) ?: BitmapFactory.decodeByteArray(icon, 0, icon.size)?.also { files.renew(id, icon) }
         } catch (_: IOException) {
             null
         }
