@@ -32,7 +32,7 @@ class PanelTest {
                 listOf(code(overSettings), Panel.RemoteSettings(tv)),
                 listOf(Panel.RemoteSettings(tv, asksToMove = true), Panel.RemoteSettings(tv)),
                 listOf(apps(onCard), Panel.Cards),
-                listOf(Panel.InSpot(spot), Panel.Cards),
+                listOf(Panel.SpotKeys(spot), Panel.Cards),
                 listOf(Panel.Keys(spot, tv), Panel.Cards),
                 listOf(Panel.AppSettings(licences = true), Panel.AppSettings(), Panel.Cards),
             )

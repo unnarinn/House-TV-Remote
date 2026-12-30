@@ -59,6 +59,22 @@ class SavedTest {
         assertEquals(SavedTvs(listOf(shield, google), "bb"), savedTvs(before))
     }
 
+    /** An older build can be put over a newer one. It would close at every start, with no way to empty the spot. */
+    @Test
+    fun `a TV stays when it has a key, colour, place or size that only a newer version knows`() {
+        val newKey = """{"tv":"aa","code":-99}"""
+        val mute = """{"tv":"aa","code":164}"""
+        val newer =
+            """{"tvs":[{"key":"aa","name":"SHIELD","host":"10.0.0.2","id":"x","color":99,"spots":[{"press":$mute,""" +
+                """"long":$newKey},{},{},{}],"favorites":{"on":true,"place":"BesideDial","size":9,""" +
+                """"keys":[$newKey,$mute,null,null,null]}}],"current":"aa"}"""
+        val known = OwnKey("aa", 164)
+        val spots = listOf(Spot(known), Spot(), Spot(), Spot())
+        val favorites = Favorites(isOn = true, size = MOST_FAVORITES, keys = listOf(null, known, null, null, null))
+        val shield = SavedTv("aa", "SHIELD", "10.0.0.2", "x", color = 0, spots = spots, favorites = favorites)
+        assertEquals(SavedTvs(listOf(shield), "aa"), savedTvs(newer))
+    }
+
     /** Without its pass, a Shield asks for a code again. */
     @Test
     fun `a Shield's pass and apps from before an update are still there`() {

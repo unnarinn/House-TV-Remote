@@ -2,6 +2,7 @@ package app.houseremote
 
 import android.Manifest
 import android.animation.ValueAnimator
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
@@ -289,6 +290,9 @@ private fun actions(
  * Asks for the microphone, and does [talk] when it is given. Once it is refused for good, which on most phones takes
  * two refusals, Android shows no question any more, and says so only by answering at once. Then the app's page in the
  * phone's settings opens, where it can still be given.
+ *
+ * Android's shouldShowRequestPermissionRationale cannot tell that it is refused for good. It is false then, but also
+ * after a question that was closed without an answer.
  */
 @Composable
 private fun askForMicrophone(talk: () -> Unit): () -> Unit {
@@ -302,7 +306,9 @@ private fun askForMicrophone(talk: () -> Unit): () -> Unit {
                 talk()
             } else if (wasInstant) {
                 val page = Uri.fromParts("package", context.packageName, null)
-                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, page))
+                try {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, page))
+                } catch (_: ActivityNotFoundException) {} // a managed phone can have its settings hidden
             }
         }
     return {

@@ -167,7 +167,7 @@ fun ColumnScope.KeyList(place: Place, remotes: Remotes, panel: Panel.Apps? = nul
     val chosen = place.key
     Title(place.title())
     Spacer(Modifier.height(Sizes.underHeading))
-    Search(search.text)
+    SearchField(search.text)
     Spacer(Modifier.height(Sizes.aboveKeys))
     // About apps that the TV has listed before, it is only said when they were asked for.
     if (panel?.failed == true && (panel.onlyKnown || !hasApps)) NotAnswering()
@@ -199,7 +199,7 @@ fun ColumnScope.KeyList(place: Place, remotes: Remotes, panel: Panel.Apps? = nul
 }
 
 @Composable
-fun Search(text: TextFieldState) {
+fun SearchField(text: TextFieldState) {
     val look = LocalLook.current
     val spoken = stringResource(R.string.search)
     val focus = LocalFocusManager.current
@@ -258,7 +258,7 @@ private fun KeyTile(key: TvKey, chosen: TvColor?, onPick: () -> Unit) {
 
 /** What the spot at [place] has for a single press and for a long one. */
 @Composable
-fun ColumnScope.InSpot(place: Place.InSpot, remotes: Remotes, question: TvQuestion) {
+fun ColumnScope.SpotKeys(place: Place.InSpot, remotes: Remotes, question: TvQuestion) {
     val tvs by remotes.tvs.collectAsState()
     Column(
         Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),

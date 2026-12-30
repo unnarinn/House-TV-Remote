@@ -89,7 +89,10 @@ class Saved(context: Context) {
     }
 }
 
-/** Reads what [toJson] of any version of this app has written. What was added later is missing in an old one. */
+/**
+ * Reads what [toJson] of any version of this app has written. What was added later is missing in an old one. A key that
+ * only a newer one knows is left out, and a colour, place or size that this one cannot show becomes one that it can.
+ */
 fun savedTvs(text: String): SavedTvs {
     val json = JSONObject(text)
     return SavedTvs(
@@ -99,7 +102,7 @@ fun savedTvs(text: String): SavedTvs {
                 tv.getString("name"),
                 tv.getString("host"),
                 tv.optString("id").ifEmpty { null },
-                tv.optInt("color", i % TvHues.size),
+                tv.optInt("color", -1).takeIf { it in TvHues.indices } ?: (i % TvHues.size),
                 tv.optString("called").ifEmpty { null },
                 tv.optJSONArray("spots").let { spots -> List(SPOTS) { spots?.optJSONObject(it).toSpot() } },
                 tv.optJSONObject("favorites")?.toFavorites() ?: Favorites(),
@@ -162,8 +165,8 @@ private fun JSONObject.toFavorites(): Favorites {
     val keys = getJSONArray("keys")
     return Favorites(
         getBoolean("on"),
-        BarPlace.valueOf(getString("place")),
-        getInt("size"),
+        BarPlace.entries.find { it.name == getString("place") } ?: Favorites().place,
+        getInt("size").coerceIn(FEWEST_FAVORITES, MOST_FAVORITES),
         List(MOST_FAVORITES) { keys.optJSONObject(it)?.toOwnKey() },
     )
 }
@@ -174,7 +177,8 @@ private fun Favorites.toJson(): JSONObject {
     return JSONObject().put("on", isOn).put("place", place.name).put("size", size).put("keys", list)
 }
 
-private fun JSONObject.toOwnKey() = OwnKey(getString("tv"), getInt("code"), optJSONObject("app")?.toApp())
+private fun JSONObject.toOwnKey() =
+    OwnKey(getString("tv"), getInt("code"), optJSONObject("app")?.toApp()).takeIf { it.isKnown }
 
 private fun OwnKey.toJson() = JSONObject().put("tv", tv).put("code", code).put("app", app?.toJson())
 

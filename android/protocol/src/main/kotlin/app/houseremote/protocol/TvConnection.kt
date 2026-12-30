@@ -39,7 +39,8 @@ private const val QUIET_MS = 7_000L
 private const val DEAD_MS = 12_000L
 private const val STABLE_MS = 5_000L
 private const val SHOW_TROUBLE_MS = 1_000L
-private const val KEEP_KEY_MS = 1_000L
+/** How long a key press is kept for a TV that is not connected. */
+const val KEEP_KEY_MS = 1_000L
 private const val KEEP_KEYS = 5
 
 /** Longer, because the page of House TV Apps is asked for right after a refusal, when many TVs hang up. */
