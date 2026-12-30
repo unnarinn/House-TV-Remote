@@ -35,7 +35,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
@@ -55,6 +53,7 @@ import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -68,11 +67,13 @@ import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.Status
 import app.houseremote.protocol.Video
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.StateFlow
 
 /** How much is left of Mute, Power and the arrow when the remote is a quarter of its way to being a card: nothing. */
 private const val GONE_BY = 4
@@ -90,6 +91,12 @@ fun Status.word() =
         Status.Off -> stringResource(R.string.off)
         Status.NotPaired -> stringResource(R.string.pair_again)
     }
+
+/**
+ * Collects a flow of a TV's connection. With the key, another TV in the same place has its own value at once, and not
+ * that of the one before it for a frame.
+ */
+@Composable fun <T> StateFlow<T>.collectKeyed(): State<T> = key(this) { collectAsStateWithLifecycle() }
 
 /**
  * What the keys of a remote do. Those with the same functions are equal, so that a new one does not compose the remote
@@ -138,9 +145,8 @@ fun TvRemote(
     underHead: @Composable (Status?) -> Unit = {},
 ) {
     val look = LocalLook.current
-    // Without the key, a TV that was just chosen would have the status of the one before it for a moment.
-    val status = tv?.let { key(it) { it.connection.status.collectAsState().value } }
-    val listening = tv?.let { key(it) { it.connection.listening.collectAsState().value } } ?: false
+    val status = tv?.connection?.status?.collectKeyed()?.value
+    val listening = tv?.connection?.listening?.collectKeyed()?.value == true
     val menuOpen = open is Panel.Menu
     val isFirst = tv == null && open == null
     val first = animateFloatAsState(if (isFirst) 1f else 0f, tween(300, easing = Settle), label = "first")
@@ -363,14 +369,7 @@ private fun PowerKey(greys: FadingGreys, modifier: Modifier, onPress: () -> Unit
     val light = remember { Animatable(0f) }
     LaunchedEffect(presses) { if (presses > 0) light.animateTo(0f, pulse(light.value)) }
     Box(modifier) {
-        Spacer(
-            Modifier.matchParentSize().outside(CircleShape).dropShadow(CircleShape) {
-                radius = Sizes.light.toPx()
-                spread = -Sizes.lightInwards.toPx()
-                color = greys.power()
-                alpha = light.value
-            },
-        )
+        Spacer(Modifier.matchParentSize().lightRound(CircleShape, greys.power) { light.value })
         RoundKey(
             R.drawable.power,
             stringResource(R.string.power),
@@ -385,10 +384,18 @@ private fun PowerKey(greys: FadingGreys, modifier: Modifier, onPress: () -> Unit
     }
 }
 
-/** Leaves out what is drawn inside the [shape], for a light round something that can be seen through. */
-private fun Modifier.outside(shape: Shape) = drawWithCache {
+/**
+ * A soft light round something that can be seen through, so none of it is inside the [shape]. The shadow that it is
+ * made of is blurred once: its [color] and [strength] are left to the drawing.
+ */
+private fun Modifier.lightRound(shape: Shape, color: ColorProducer, strength: () -> Float) = drawWithCache {
     val inside = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
-    onDrawWithContent { clipPath(inside, ClipOp.Difference) { this@onDrawWithContent.drawContent() } }
+    val light = obtainShadowContext().createDropShadowPainter(shape, Shadow(Sizes.light, spread = -Sizes.lightInwards))
+    val tint = Tint()
+    onDrawBehind {
+        val alpha = strength()
+        if (alpha > 0f) clipPath(inside, ClipOp.Difference) { with(light) { draw(size, alpha, tint.of(color())) } }
+    }
 }
 
 /**

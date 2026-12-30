@@ -11,12 +11,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.houseremote.protocol.CODE_LENGTH
 
 private val DIGITS = listOf("123456", "7890")
@@ -26,8 +26,8 @@ private val DIGITS_AND_LETTERS = listOf("123456", "7890AB", "CDEF")
 @Composable
 fun ColumnScope.CodeEntry(panel: Panel.Code, remotes: Remotes) {
     val look = LocalLook.current
-    val tvs by remotes.tvs.collectAsState()
-    val current by remotes.current.collectAsState()
+    val tvs by remotes.tvs.collectAsStateWithLifecycle()
+    val current by remotes.current.collectAsStateWithLifecycle()
     val tv = tvs.find { it.isMeantBy(panel.tv) } ?: current // a new TV has no colour yet
     Words(panel.tv.name, Type.sheetTitle, { look.ink })
     Spacer(Modifier.height(Sizes.sheetTextGap))

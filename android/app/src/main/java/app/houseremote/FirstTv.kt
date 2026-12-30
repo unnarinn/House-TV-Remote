@@ -94,13 +94,14 @@ private fun CacheDrawScope.litTv(edge: Path, color: TvColor, first: () -> Float,
     val room = Rect(under.x - wide, size.height, under.x + wide, under.y + high)
     // Without it, the light would begin with a hard edge right under the TV.
     val fromNothing = Brush.verticalGradient(listOf(Color.Transparent, Color.Black), size.height, under.y)
+    val layer = Paint()
 
     return onDrawBehind {
         clipPath(edge) {
             scale(1f, lit.height / lit.width, middle) { drawCircle(onScreen, size.width, middle, alpha = first()) }
         }
         drawIntoCanvas { canvas ->
-            canvas.saveLayer(room, Paint())
+            canvas.saveLayer(room, layer)
             scale(1f, high / wide, under) { drawCircle(onFloor, wide, under, alpha = first() * floor()) }
             drawRect(fromNothing, room.topLeft, room.size, blendMode = BlendMode.DstIn)
             canvas.restore()

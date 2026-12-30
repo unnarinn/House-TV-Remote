@@ -43,7 +43,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +74,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.houseremote.protocol.TvApp
 
 /** The TV of the key at [place] was touched, in the row that is at [row] on the screen. */
@@ -164,7 +164,7 @@ fun ColumnScope.KeyList(place: Place, remotes: Remotes, panel: Panel.Apps? = nul
                 .filterValues { it.isNotEmpty() }
         }
     val apps = remember(sought, search.wantsAll, panel) { panel?.let(search::found).orEmpty() }
-    val tvs by remotes.tvs.collectAsState()
+    val tvs by remotes.tvs.collectAsStateWithLifecycle()
     val chosen = place.key
     Title(place.title())
     Spacer(Modifier.height(Sizes.underHeading))
@@ -263,7 +263,7 @@ private fun KeyTile(key: TvKey, chosen: TvColor?, onPick: () -> Unit) {
 /** What the spot at [place] has for a single press and for a long one. */
 @Composable
 fun SpotKeys(place: Place.InSpot, remotes: Remotes, question: TvQuestion) {
-    val tvs by remotes.tvs.collectAsState()
+    val tvs by remotes.tvs.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(Sizes.betweenBlocks)) {
         for (isLong in listOf(false, true)) {
             val one = place.copy(isLong = isLong)
@@ -476,7 +476,7 @@ fun WhichTv(question: TvQuestion, chosen: Tv?, remotes: Remotes) {
                     slideInVertically(tween(400, easing = Settle)) { rise },
             exit = fadeOut(tween(100)),
         ) {
-            val tvs by remotes.tvs.collectAsState()
+            val tvs by remotes.tvs.collectAsStateWithLifecycle()
             val look = LocalLook.current
             val current = chosen ?: tvs.of(last?.place?.key)
             val shape = RoundedCornerShape(Sizes.menuCorner)

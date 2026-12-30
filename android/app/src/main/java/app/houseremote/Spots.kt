@@ -9,11 +9,11 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -21,13 +21,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.stringResource
@@ -99,7 +103,7 @@ private fun Spot(tv: Tv, index: Int, greys: FadingGreys, spots: SpotLook, card: 
                     stringResource(R.string.add_key),
                     Modifier.matchParentSize()
                         .graphicsLayer { alpha = card() }
-                        .then(if (isBeingFilled) Modifier else Modifier.dashes(look.emptySpot)),
+                        .then(if (isBeingFilled) Modifier else Modifier.dashes(look.emptySpot, CircleShape)),
                     { look.raised.copy(alpha = 0f) },
                     { look.raised },
                     round = true,
@@ -148,7 +152,7 @@ private fun SpotSign(key: OwnKey, color: ColorProducer, logo: () -> Float, ring:
 /** The colour of a key for [other] on the remote of another TV, and how much there is of the icon of an app. */
 @Composable
 private fun colorsOf(other: Tv): Pair<Color, Float> {
-    val status by other.connection.status.collectAsState()
+    val status by other.connection.status.collectKeyed()
     val look = LocalLook.current
     val color = look.of(other.saved)
     return if (status == Status.Connected) color.plain to look.connected.logo else color.muted to look.notConnected.logo
@@ -177,14 +181,13 @@ fun Modifier.growing(shown: OwnKey?): Modifier {
     }
 }
 
-private fun Modifier.dashes(color: Color) = drawBehind {
+/** The dashed line round an empty place, inside the edge of its [shape]. The [strength] is read while drawing. */
+fun Modifier.dashes(color: Color, shape: Shape, strength: () -> Float = { 1f }) = drawWithCache {
     val width = Sizes.spotRing.toPx()
     val dashes = PathEffect.dashPathEffect(floatArrayOf(Sizes.spotDash.toPx(), Sizes.betweenDashes.toPx()))
-    drawCircle(
-        color,
-        (size.minDimension - width) / 2,
-        style = Stroke(width, cap = StrokeCap.Round, pathEffect = dashes),
-    )
+    val line = Stroke(width, cap = StrokeCap.Round, pathEffect = dashes)
+    val inside = shape.createOutline(Size(size.width - width, size.height - width), layoutDirection, this)
+    onDrawBehind { translate(width / 2, width / 2) { drawOutline(inside, color, strength(), line) } }
 }
 
 /** As thick as the line round the card. */
