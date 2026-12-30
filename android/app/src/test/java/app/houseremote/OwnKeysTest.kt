@@ -1,5 +1,6 @@
 package app.houseremote
 
+import android.view.KeyEvent
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.TvApp
 import org.junit.Assert.assertEquals
@@ -7,9 +8,9 @@ import org.junit.Test
 
 class OwnKeysTest {
 
-    private val input = OwnKey("tv", Code.INPUT)
-    private val settings = OwnKey("shield", Code.SETTINGS)
-    private val netflix = OwnKey("tv", Code.APP, TvApp("com.netflix.ninja", "Netflix"))
+    private val input = OwnKey("tv", KeyEvent.KEYCODE_TV_INPUT)
+    private val settings = OwnKey("shield", KeyEvent.KEYCODE_SETTINGS)
+    private val netflix = OwnKey("tv", NotKeys.APP, TvApp("com.netflix.ninja", "Netflix"))
     private val held = listOf(Press.Down, Press.Up)
 
     private fun Spot.doesAll(touches: List<Press>) = touches.mapNotNull(::does)
@@ -33,10 +34,10 @@ class OwnKeysTest {
     @Test
     fun `an app, picture settings and Keyboard wait for the finger to lift, and volume does not`() {
         assertEquals(Hold.No, Spot(netflix).hold)
-        assertEquals(Hold.No, Spot(OwnKey("tv", Code.PICTURE_SETTINGS)).hold)
+        assertEquals(Hold.No, Spot(OwnKey("tv", NotKeys.PICTURE_SETTINGS)).hold)
         assertEquals(Hold.No, keyboard.hold)
-        assertEquals(Hold.Repeat, Spot(OwnKey("tv", Code.LOUDER)).hold)
-        assertEquals(Hold.Repeat, Spot(OwnKey("tv", Code.QUIETER)).hold)
+        assertEquals(Hold.Repeat, Spot(OwnKey("tv", KeyEvent.KEYCODE_VOLUME_UP)).hold)
+        assertEquals(Hold.Repeat, Spot(OwnKey("tv", KeyEvent.KEYCODE_VOLUME_DOWN)).hold)
     }
 
     private fun saved(vararg spots: Spot) = SavedTv("tv", "tv", "", null, 0, spots = spots.toList())
@@ -58,8 +59,8 @@ class OwnKeysTest {
         assertEquals(Favorites().with(netflix.copy(tv = "new"), 1), after.favorites)
     }
 
-    private val keyboard = Spot(OwnKey("tv", Code.KEYBOARD))
-    private val apps = Spot(OwnKey("tv", Code.APPS))
+    private val keyboard = Spot(OwnKey("tv", NotKeys.KEYBOARD))
+    private val apps = Spot(OwnKey("tv", NotKeys.APPS))
 
     @Test
     fun `Keyboard and Apps take the empty spots under the D-pad, and leave them with the favorites bar`() {
@@ -73,7 +74,7 @@ class OwnKeysTest {
     @Test
     fun `Keyboard and Apps replace a key only when they may`() {
         val before = saved(Spot(), Spot(), Spot(long = settings), Spot())
-        assertEquals(listOf(Code.KEYBOARD to Spot(long = settings)), before.replaced)
+        assertEquals(listOf(NotKeys.KEYBOARD to Spot(long = settings)), before.replaced)
         assertEquals(listOf(Spot(), Spot(), Spot(long = settings), apps), before.withBar(replaces = false).spots)
         assertEquals(listOf(Spot(), Spot(), keyboard, apps), before.withBar(replaces = true).spots)
     }
@@ -89,6 +90,6 @@ class OwnKeysTest {
     @Test
     fun `every key of the remote standard is offered once, and so are picture settings`() {
         val offered = KeyGroups.flatMap { group -> group.keys.map { it.code } }
-        assertEquals(listOf(Code.PICTURE_SETTINGS) + (0..304), offered.sorted())
+        assertEquals(listOf(NotKeys.PICTURE_SETTINGS) + (0..304), offered.sorted())
     }
 }

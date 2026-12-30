@@ -1,13 +1,25 @@
 package app.houseremote
 
+import android.view.KeyEvent
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.TvApp
 
 /** The spots of a remote: two above the D-pad, then two under it, each time the left one first. */
 const val SPOTS = 4
 
+/**
+ * What can stand in a spot and is no key of a TV: an app, what opens the phone's keyboard and the apps on the phone,
+ * and the TV's settings for its picture. Never sent to a TV. The numbers are saved and must not change.
+ */
+object NotKeys {
+    const val APP = 0
+    const val KEYBOARD = -1
+    const val APPS = -2
+    const val PICTURE_SETTINGS = -3
+}
+
 /** Keyboard and Apps, by the spots under the D-pad that they go to when the favorites bar takes their place. */
-private val PhoneKeys = mapOf(2 to Code.KEYBOARD, 3 to Code.APPS)
+private val PhoneKeys = mapOf(2 to NotKeys.KEYBOARD, 3 to NotKeys.APPS)
 
 /** A key of the TV whose key hash is [tv], or that [app] on it. */
 data class OwnKey(val tv: String, val code: Int, val app: TvApp? = null) {
@@ -29,8 +41,9 @@ data class Spot(val press: OwnKey? = null, val long: OwnKey? = null) {
         get() =
             when {
                 long != null -> Hold.Open
-                press == null || press.app != null || press.isPhones || press.code == Code.PICTURE_SETTINGS -> Hold.No
-                press.code == Code.LOUDER || press.code == Code.QUIETER -> Hold.Repeat
+                press == null || press.app != null || press.isPhones || press.code == NotKeys.PICTURE_SETTINGS ->
+                    Hold.No
+                press.code == KeyEvent.KEYCODE_VOLUME_UP || press.code == KeyEvent.KEYCODE_VOLUME_DOWN -> Hold.Repeat
                 else -> Hold.LongPress
             }
 

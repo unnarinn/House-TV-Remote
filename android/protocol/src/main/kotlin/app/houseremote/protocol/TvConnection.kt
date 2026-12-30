@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
+// Android's KeyEvent.KEYCODE_* values, written out because this module has no Android dependency.
 private const val VOLUME_UP_KEY = 24
 private const val VOLUME_DOWN_KEY = 25
 private const val POWER_KEY = 26

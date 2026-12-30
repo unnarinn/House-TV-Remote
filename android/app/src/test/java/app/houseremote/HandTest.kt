@@ -1,5 +1,6 @@
 package app.houseremote
 
+import android.view.KeyEvent
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.TvApp
 import app.houseremote.protocol.TvConnection
@@ -63,7 +64,14 @@ class HandTest {
 
     @Test
     fun `a key for another TV goes there and nowhere else, and the remote stays`() = test {
-        val codes = listOf(Code.MUTE, Code.LOUDER, Code.POWER, 166, 243)
+        val codes =
+            listOf(
+                KeyEvent.KEYCODE_VOLUME_MUTE,
+                KeyEvent.KEYCODE_VOLUME_UP,
+                KeyEvent.KEYCODE_POWER,
+                KeyEvent.KEYCODE_CHANNEL_UP,
+                KeyEvent.KEYCODE_TV_INPUT_HDMI_1,
+            )
         for (code in codes) touch(code)
         assertEquals(codes.map { it to Press.Tap }, googleLink.sent)
         assertEquals(emptyList<Any>(), shieldLink.sent)
@@ -72,7 +80,15 @@ class HandTest {
 
     @Test
     fun `a key that opens something to move around in flips the remote at once`() = test {
-        for (code in listOf(Code.INPUT, Code.SETTINGS, Code.HOME, Code.ALL_APPS, Code.GUIDE, Code.MENU)) {
+        for (code in
+            listOf(
+                KeyEvent.KEYCODE_TV_INPUT,
+                KeyEvent.KEYCODE_SETTINGS,
+                KeyEvent.KEYCODE_HOME,
+                KeyEvent.KEYCODE_ALL_APPS,
+                KeyEvent.KEYCODE_GUIDE,
+                KeyEvent.KEYCODE_MENU,
+            )) {
             hand.choose(shield)
             touch(code)
             assertSame(google, hand.tv.value)
@@ -83,7 +99,7 @@ class HandTest {
     @Test
     fun `an app in a spot is opened once and on its own TV, and flips to that`() = test {
         val app = TvApp(NETFLIX, "Netflix")
-        val spot = Spot(OwnKey("shield", Code.MUTE), long = OwnKey("google", Code.APP, app))
+        val spot = Spot(OwnKey("shield", KeyEvent.KEYCODE_VOLUME_MUTE), long = OwnKey("google", NotKeys.APP, app))
         val opened = listOf(Press.Down, Press.Up).map { hand.touch(spot, listOf(shield, google), it) }
         assertEquals(listOf(Rest.Open(google, Goal.App(NETFLIX)), null), opened)
         assertSame(google, hand.tv.value)
@@ -97,7 +113,7 @@ class HandTest {
     /** A TCL names its settings for half a second, and shows the menu for as long as it is used. */
     @Test
     fun `picture settings flip to their TV for good, and are not sent as a key`() = test {
-        assertEquals(Rest.Open(google, Goal.PictureSettings), touch(Code.PICTURE_SETTINGS))
+        assertEquals(Rest.Open(google, Goal.PictureSettings), touch(NotKeys.PICTURE_SETTINGS))
         googleShows(SHIELD_PICTURE, "com.android.tv.settings", SHIELD_PICTURE)
         assertSame(google, hand.tv.value)
         assertEquals(emptyList<Any>(), shieldLink.sent + googleLink.sent)
@@ -109,7 +125,7 @@ class HandTest {
         val new = connected("new", FakeLink("SHIELD Android TV").apply { canOpen = false })
         for (tv in listOf(shield, new)) {
             hand.choose(tv)
-            val spot = Spot(OwnKey(tv.saved.key, Code.SETTINGS))
+            val spot = Spot(OwnKey(tv.saved.key, KeyEvent.KEYCODE_SETTINGS))
             val opened = listOf(Press.Tap, Press.Down, Press.Up).map { hand.touch(spot, listOf(shield, new), it) }
             val settings = Rest.Open(tv, Goal.Settings)
             assertEquals(listOf(settings, settings, null), opened)
@@ -124,15 +140,15 @@ class HandTest {
         googleLink.tv.closed()
         advanceTimeBy(5_000) // the next try is half a minute away
         val app = TvApp(NETFLIX, "Netflix")
-        val spot = Spot(OwnKey("google", Code.APP, app), long = OwnKey("google", Code.HOME))
+        val spot = Spot(OwnKey("google", NotKeys.APP, app), long = OwnKey("google", KeyEvent.KEYCODE_HOME))
         for (press in listOf(Press.Tap, Press.Down)) assertEquals(
             Rest.Reach(google, Press.Tap),
             hand.touch(spot, listOf(shield, google), press),
         )
-        assertEquals(Rest.Reach(google, Press.Tap), touch(Code.PICTURE_SETTINGS))
-        assertEquals(Rest.Reach(google, Press.Down), touch(Code.HOME, Press.Down))
-        assertEquals(null, touch(Code.HOME, Press.Up))
-        assertEquals(null, touch(Code.MUTE))
+        assertEquals(Rest.Reach(google, Press.Tap), touch(NotKeys.PICTURE_SETTINGS))
+        assertEquals(Rest.Reach(google, Press.Down), touch(KeyEvent.KEYCODE_HOME, Press.Down))
+        assertEquals(null, touch(KeyEvent.KEYCODE_HOME, Press.Up))
+        assertEquals(null, touch(KeyEvent.KEYCODE_VOLUME_MUTE))
         assertSame(shield, hand.tv.value)
         assertEquals(false, google.comesBack())
 
@@ -142,7 +158,7 @@ class HandTest {
         assertEquals(true, google.comesBack())
         assertEquals(before, currentTime)
         assertEquals(emptyList<Any>(), googleLink.sent)
-        assertEquals(null, touch(Code.INPUT))
+        assertEquals(null, touch(KeyEvent.KEYCODE_TV_INPUT))
         assertSame(google, hand.tv.value)
     }
 
@@ -161,7 +177,7 @@ class HandTest {
         val fresh = connected("fresh", googleLink)
         runCurrent()
         for (away in listOf(google, fresh, silent)) {
-            val spot = Spot(OwnKey(away.saved.key, Code.HOME))
+            val spot = Spot(OwnKey(away.saved.key, KeyEvent.KEYCODE_HOME))
             val rest = hand.touch(spot, listOf(shield, google, fresh, silent), Press.Tap)
             assertEquals(Rest.Reach(away, Press.Tap), rest)
         }
@@ -170,19 +186,19 @@ class HandTest {
 
     @Test
     fun `held, it flips when the finger lifts, and back all the same`() = test {
-        touch(Code.HOME, Press.Down)
+        touch(KeyEvent.KEYCODE_HOME, Press.Down)
         assertSame(shield, hand.tv.value)
         googleShows(SHIELD_PICTURE, INPUT_BAR)
-        touch(Code.HOME, Press.Up)
+        touch(KeyEvent.KEYCODE_HOME, Press.Up)
         assertSame(google, hand.tv.value)
-        assertEquals(listOf(Code.HOME to Press.Down, Code.HOME to Press.Up), googleLink.sent)
+        assertEquals(listOf(KeyEvent.KEYCODE_HOME to Press.Down, KeyEvent.KEYCODE_HOME to Press.Up), googleLink.sent)
         googleShows(SHIELD_PICTURE)
         assertSame(shield, hand.tv.value)
     }
 
     @Test
     fun `it flips back when the TV shows again what it showed before`() = test {
-        touch(Code.INPUT)
+        touch(KeyEvent.KEYCODE_TV_INPUT)
         googleShows(SHIELD_PICTURE, SHIELD_PICTURE, INPUT_BAR)
         assertSame(google, hand.tv.value)
         googleShows(SHIELD_PICTURE)
@@ -191,7 +207,7 @@ class HandTest {
 
     @Test
     fun `it stays while something else is opened there`() = test {
-        touch(Code.HOME)
+        touch(KeyEvent.KEYCODE_HOME)
         googleShows(SHIELD_PICTURE, "launcher", NETFLIX)
         assertSame(google, hand.tv.value)
         googleShows(SHIELD_PICTURE)
@@ -201,7 +217,7 @@ class HandTest {
     /** The input bar closes by itself after 15 s, also while an app is being picked on the phone. */
     @Test
     fun `it does not flip back under something that is open on the phone`() = test {
-        touch(Code.INPUT)
+        touch(KeyEvent.KEYCODE_TV_INPUT)
         googleShows(SHIELD_PICTURE, INPUT_BAR)
         hand.cover(true)
         googleShows(SHIELD_PICTURE)
@@ -215,7 +231,7 @@ class HandTest {
 
     @Test
     fun `choosing a TV by hand cancels the flip back, also when it is the same one`() = test {
-        touch(Code.INPUT)
+        touch(KeyEvent.KEYCODE_TV_INPUT)
         googleShows(SHIELD_PICTURE, INPUT_BAR)
         hand.choose(google)
         googleShows(SHIELD_PICTURE)
@@ -225,7 +241,7 @@ class HandTest {
     /** So that the app does not start with the other TV when it is closed in between. */
     @Test
     fun `the TV to go back to is the one that is saved`() = test {
-        touch(Code.INPUT)
+        touch(KeyEvent.KEYCODE_TV_INPUT)
         assertSame(shield, hand.last)
         assertEquals(0, saves)
         hand.choose(google)
@@ -235,7 +251,7 @@ class HandTest {
 
     @Test
     fun `held volume for another TV goes on in single steps until it is let go`() = test {
-        for (code in listOf(Code.LOUDER, Code.QUIETER)) {
+        for (code in listOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN)) {
             googleLink.sent.clear()
             touch(code, Press.Tap, Press.Down)
             advanceTimeBy(1_100)
@@ -249,12 +265,12 @@ class HandTest {
 
     @Test
     fun `a volume button of the phone changes one TV until it is let go, and no other when the remote flips`() = test {
-        touch(Code.INPUT)
+        touch(KeyEvent.KEYCODE_TV_INPUT)
         googleShows(SHIELD_PICTURE, INPUT_BAR)
         googleLink.sent.clear()
-        repeat(2) { hand.volumeButton(Code.LOUDER, repeat = it) }
+        repeat(2) { hand.volumeButton(KeyEvent.KEYCODE_VOLUME_UP, repeat = it) }
         advanceTimeBy(1_000)
-        hand.letVolumeGo(Code.LOUDER)
+        hand.letVolumeGo(KeyEvent.KEYCODE_VOLUME_UP)
         runCurrent()
         val steps = googleLink.sent.size
         assertEquals(true, steps > 2)
@@ -262,18 +278,18 @@ class HandTest {
         assertEquals(steps, googleLink.sent.size)
 
         googleLink.sent.clear()
-        hand.volumeButton(Code.LOUDER, repeat = 0)
+        hand.volumeButton(KeyEvent.KEYCODE_VOLUME_UP, repeat = 0)
         googleShows(SHIELD_PICTURE)
         assertSame(shield, hand.tv.value)
-        hand.volumeButton(Code.LOUDER, repeat = 1)
+        hand.volumeButton(KeyEvent.KEYCODE_VOLUME_UP, repeat = 1)
         advanceTimeBy(2_000)
-        assertEquals(listOf(Code.LOUDER to Press.Tap), googleLink.sent)
+        assertEquals(listOf(KeyEvent.KEYCODE_VOLUME_UP to Press.Tap), googleLink.sent)
         assertEquals(emptyList<Any>(), shieldLink.sent)
     }
 
     @Test
     fun `nothing goes on on another TV when the connection breaks or another remote is taken`() = test {
-        touch(Code.QUIETER, Press.Tap, Press.Down)
+        touch(KeyEvent.KEYCODE_VOLUME_DOWN, Press.Tap, Press.Down)
         google.connection.networkLost()
         runCurrent()
         googleLink.sent.clear()
@@ -281,16 +297,16 @@ class HandTest {
         advanceTimeBy(2_000)
         assertEquals(emptyList<Any>(), googleLink.sent)
 
-        touch(Code.QUIETER, Press.Tap, Press.Down)
+        touch(KeyEvent.KEYCODE_VOLUME_DOWN, Press.Tap, Press.Down)
         hand.choose(shield)
         runCurrent()
         googleLink.sent.clear()
         advanceTimeBy(2_000)
         assertEquals(emptyList<Any>(), googleLink.sent)
 
-        touch(Code.BACK, Press.Down)
+        touch(KeyEvent.KEYCODE_BACK, Press.Down)
         hand.choose(shield)
         runCurrent()
-        assertEquals(listOf(Code.BACK to Press.Down, Code.BACK to Press.Up), googleLink.sent)
+        assertEquals(listOf(KeyEvent.KEYCODE_BACK to Press.Down, KeyEvent.KEYCODE_BACK to Press.Up), googleLink.sent)
     }
 }

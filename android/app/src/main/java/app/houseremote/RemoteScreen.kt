@@ -1,38 +1,20 @@
 package app.houseremote
 
-import android.Manifest
 import android.animation.ValueAnimator
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
-import android.os.SystemClock
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -49,19 +31,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.constrainHeight
@@ -69,57 +45,11 @@ import androidx.compose.ui.unit.offset
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.Status
-import app.houseremote.protocol.Volume
-import app.houseremote.protocol.VolumeStep
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.launch
 
-/** Android's key codes, which the TV uses too. */
-object Code {
-    /**
-     * Not keys: an app, what opens the phone's keyboard and the apps on the phone, and the TV's settings for its
-     * picture. Never sent to a TV.
-     */
-    const val APP = 0
-    const val KEYBOARD = -1
-    const val APPS = -2
-    const val PICTURE_SETTINGS = -3
-    const val HOME = 3
-    const val BACK = 4
-    const val UP = 19
-    const val DOWN = 20
-    const val LEFT = 21
-    const val RIGHT = 22
-    const val SELECT = 23
-    const val LOUDER = 24
-    const val QUIETER = 25
-    const val POWER = 26
-    const val MENU = 82
-    const val MUTE = 164
-    const val GUIDE = 172
-    const val SETTINGS = 176
-    const val INPUT = 178
-    const val ALL_APPS = 284
-}
-
-private const val VOLUME_SHOWN_MS = 700L
-
-/** How long the volume bar takes to come and to go, and when the title that it covers starts to come back. */
-private const val VOLUME_COMES_MS = 120
-private const val VOLUME_GOES_MS = 250
-private const val VOLUME_UNCOVERS_MS = 150
-
 private const val NO_FIELD_SHOWN_MS = 2_000L
-
-/** Nobody reads a question and answers it sooner than this. Android by itself took 22 to 98 ms on a slow emulator. */
-private const val FASTEST_FINGER_MS = 500L
-
-/** One of the phone's volume buttons went down, and [isDown] until it comes up again. */
-class VolumeTouch {
-    var isDown by mutableStateOf(true)
-}
 
 /** [volumeTouch] is the last one, or null before the first. */
 @Composable
@@ -192,8 +122,8 @@ fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
                             // Not out of actions, which is a new object each time. With it in here, this would be a
                             // new one too, and the remote would be composed again.
                             when (spot.does(touch)?.first?.code) {
-                                Code.KEYBOARD -> onKeyboard()
-                                Code.APPS -> remotes.openApps()
+                                NotKeys.KEYBOARD -> onKeyboard()
+                                NotKeys.APPS -> remotes.openApps()
                                 else -> remotes.touch(tv, spot, touch)
                             }
                         },
@@ -294,39 +224,6 @@ private fun actions(
     )
 }
 
-/**
- * Asks for the microphone, and does [talk] when it is given. Once it is refused for good, which on most phones takes
- * two refusals, Android shows no question any more, and says so only by answering at once. Then the app's page in the
- * phone's settings opens, where it can still be given.
- *
- * Android's shouldShowRequestPermissionRationale cannot tell that it is refused for good. It is false then, but also
- * after a question that was closed without an answer.
- */
-@Composable
-private fun askForMicrophone(talk: () -> Unit): () -> Unit {
-    val context = LocalContext.current
-    var askedAt by remember { mutableStateOf<Long?>(null) }
-    val question =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isGiven ->
-            val wasInstant = askedAt?.let { SystemClock.elapsedRealtime() - it < FASTEST_FINGER_MS } == true
-            askedAt = null
-            if (isGiven) {
-                talk()
-            } else if (wasInstant) {
-                val page = Uri.fromParts("package", context.packageName, null)
-                try {
-                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, page))
-                } catch (_: ActivityNotFoundException) {} // a managed phone can have its settings hidden
-            }
-        }
-    return {
-        if (askedAt == null) { // Android answers a second question at once, with no, while the first is open
-            askedAt = SystemClock.elapsedRealtime()
-            question.launch(Manifest.permission.RECORD_AUDIO)
-        }
-    }
-}
-
 /** How much of its size the remote has: less while its name is held, and least as a card. */
 @Composable
 private fun remoteSize(isZoomedOut: Boolean, held: Boolean): State<Float> {
@@ -377,67 +274,6 @@ private fun Modifier.underHead(head: () -> Int) = layout { measurable, constrain
     layout(placeable.width, constraints.constrainHeight(placeable.height + top)) { placeable.place(0, top) }
 }
 
-/**
- * How loud the TV is, while one of the phone's volume buttons is used. When the TV does not know, the half of the bar
- * that the last [step] went to lights up instead. The bar goes soft as it goes, from Android 12 on. It gives up its
- * height before it is gone, which tells what it covers to come back.
- */
-@Composable
-private fun VolumeBar(volume: Volume?, step: VolumeStep?, connected: Boolean, color: Color, touch: () -> VolumeTouch?) {
-    val look = LocalLook.current
-    var used by remember { mutableStateOf(false) }
-    val earlier = remember { touch() } // from before this TV was on screen, so not for it
-    val newest = touch().takeIf { it !== earlier }
-    val isDown = newest?.isDown == true
-    LaunchedEffect(newest, isDown) {
-        used = newest != null
-        if (isDown) return@LaunchedEffect // it stays until the button is let go
-        delay(VOLUME_SHOWN_MS)
-        used = false
-    }
-    val known = volume?.takeIf { it.max > 0 }
-    val last = lastOf(step) // what is on the bar while it fades away
-    AnimatedVisibility(
-        used && connected && (known ?: step) != null,
-        enter = fadeIn(tween(VOLUME_COMES_MS)),
-        exit =
-            fadeOut(tween(VOLUME_GOES_MS)) +
-                shrinkVertically(snap(VOLUME_UNCOVERS_MS), shrinkTowards = Alignment.Top, clip = false) { 0 },
-    ) {
-        val blur =
-            transition.animateFloat({ tween(VOLUME_GOES_MS) }, label = "blur") {
-                if (it == EnterExitState.PostExit) 1f else 0f
-            }
-        val louder = last?.louder == true
-        val spoken =
-            if (known != null) stringResource(R.string.volume, known.level, known.max)
-            else stringResource(if (louder) R.string.louder_spoken else R.string.quieter_spoken)
-        Row(
-            Modifier.graphicsLayer {
-                    val radius = Sizes.volumeBlur.toPx() * blur.value
-                    renderEffect = if (radius > 0) BlurEffect(radius, radius, TileMode.Decal) else null
-                }
-                .padding(horizontal = Sizes.volumeSide)
-                .height(Sizes.volume)
-                .semantics { contentDescription = spoken },
-            Arrangement.spacedBy(Sizes.volumeGap),
-            Alignment.CenterVertically,
-        ) {
-            Icon(if (volume?.muted == true) R.drawable.mute else R.drawable.volume_up, Sizes.volumeIcon, { look.quiet })
-            Box(Modifier.weight(1f).height(Sizes.volumeLine).clip(CircleShape).background(look.raised)) {
-                if (known != null) Level(known, color) else Half(last, louder, color)
-            }
-            if (known != null) Words(known.level.toString(), Type.volume, { look.quiet })
-            else
-                Words(
-                    stringResource(if (louder) R.string.louder else R.string.quieter),
-                    Type.volumeSign,
-                    { look.quiet },
-                )
-        }
-    }
-}
-
 /** Says so for a moment each time [touches] goes up, unless a field opens meanwhile. */
 @Composable
 private fun NothingToTypeIn(touches: Int, hasField: Boolean) {
@@ -458,35 +294,4 @@ private fun NothingToTypeIn(touches: Int, hasField: Boolean) {
             )
         }
     }
-}
-
-@Composable
-private fun Level(volume: Volume, color: Color) {
-    val level = animateFloatAsState(volume.level.toFloat() / volume.max, tween(120), label = "level")
-    Box(Modifier.fillMaxHeight().partOfWidth { level.value }.background(color, CircleShape))
-}
-
-/** Like fillMaxWidth, for a [part] that moves: what it is on is not composed again for each frame. */
-private fun Modifier.partOfWidth(part: () -> Float) = layout { measurable, constraints ->
-    val width = (constraints.maxWidth * part()).roundToInt().coerceIn(constraints.minWidth, constraints.maxWidth)
-    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-    layout(width, placeable.height) { placeable.place(0, 0) }
-}
-
-/** Lights up again at each [step]. */
-@Composable
-private fun BoxScope.Half(step: VolumeStep?, louder: Boolean, color: Color) {
-    val light = remember { Animatable(STEP_AFTERGLOW) }
-    LaunchedEffect(step) {
-        light.snapTo(1f)
-        light.animateTo(STEP_AFTERGLOW, tween(450))
-    }
-    val side = if (louder) Alignment.CenterEnd else Alignment.CenterStart
-    Box(
-        Modifier.align(side)
-            .fillMaxHeight()
-            .fillMaxWidth(.5f)
-            .graphicsLayer { alpha = light.value }
-            .background(color, CircleShape),
-    )
 }

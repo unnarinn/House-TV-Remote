@@ -2,11 +2,24 @@ package app.houseremote
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.net.Uri
+import android.os.SystemClock
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import app.houseremote.protocol.VOICE_RATE
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -27,7 +40,43 @@ private const val STEP = PIECE / 5
 private const val QUIET = -55.0
 private const val LOUD = -30.0
 
+/** Nobody reads a question and answers it sooner than this. Android by itself took 22 to 98 ms on a slow emulator. */
+private const val FASTEST_FINGER_MS = 500L
+
 fun Context.mayRecord() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+/**
+ * Asks for the microphone, and does [talk] when it is given. Once it is refused for good, which on most phones takes
+ * two refusals, Android shows no question any more, and says so only by answering at once. Then the app's page in the
+ * phone's settings opens, where it can still be given.
+ *
+ * Android's shouldShowRequestPermissionRationale cannot tell that it is refused for good. It is false then, but also
+ * after a question that was closed without an answer.
+ */
+@Composable
+fun askForMicrophone(talk: () -> Unit): () -> Unit {
+    val context = LocalContext.current
+    var askedAt by remember { mutableStateOf<Long?>(null) }
+    val question =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isGiven ->
+            val wasInstant = askedAt?.let { SystemClock.elapsedRealtime() - it < FASTEST_FINGER_MS } == true
+            askedAt = null
+            if (isGiven) {
+                talk()
+            } else if (wasInstant) {
+                val page = Uri.fromParts("package", context.packageName, null)
+                try {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, page))
+                } catch (_: ActivityNotFoundException) {} // a managed phone can have its settings hidden
+            }
+        }
+    return {
+        if (askedAt == null) { // Android answers a second question at once, with no, while the first is open
+            askedAt = SystemClock.elapsedRealtime()
+            question.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+}
 
 /**
  * What the phone's microphone hears, for as long as it is collected. Ends if the microphone cannot be used.

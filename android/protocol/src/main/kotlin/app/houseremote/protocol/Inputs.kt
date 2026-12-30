@@ -4,6 +4,7 @@ import java.security.cert.X509Certificate
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.asn1.x500.style.BCStyle
 
+// Android's KeyEvent.KEYCODE_TV_INPUT_HDMI_1, written out because this module has no Android dependency.
 private const val HDMI_1 = 243
 
 /**

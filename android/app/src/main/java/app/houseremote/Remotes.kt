@@ -3,14 +3,10 @@ package app.houseremote
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import app.houseremote.protocol.CAST_PORT
 import app.houseremote.protocol.CODE_LENGTH
 import app.houseremote.protocol.Cast
 import app.houseremote.protocol.DeviceInfo
-import app.houseremote.protocol.KEEP_KEY_MS
 import app.houseremote.protocol.NotPairedException
 import app.houseremote.protocol.NowPlaying
 import app.houseremote.protocol.PAIRING_PORT
@@ -51,7 +47,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -61,197 +56,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withTimeoutOrNull
 
-/**
- * A paired TV and its connection. [nowPlaying] has one of its own, because the TV tells that somewhere else. [host] is
- * its address now, which the search may change at any time. The one in [saved] is the address it had when this was
- * made. Saving writes [host] in its place.
- */
-class Tv(saved: SavedTv, val connection: TvConnection, val nowPlaying: NowPlaying, @Volatile var host: String) {
-    /** Another one takes its place when the TV gets another name or colour. */
-    var saved by mutableStateOf(saved)
-
-    val name
-        get() = saved.called ?: saved.name
-
-    /** This TV as one that can be paired with. */
-    fun toPair() = FoundTv(name, host, saved.id)
-
-    /** Whether [tv] came from [toPair], also when the address has changed since. */
-    fun isMeantBy(tv: FoundTv) = toPair().isSame(tv.name, tv.id)
-
-    /** Null while it has not been connected yet, because only the TV itself says it. */
-    val saysShield
-        get() = connection.model.value?.startsWith(SHIELD)
-
-    /**
-     * The apps that are [known] tell it at once, because only a Shield's have a pass. Without them this waits a moment
-     * for a TV that is not connected yet. Null if it stays away.
-     */
-    suspend fun isShield(known: SavedApps?) =
-        if (known != null) known.pass != null
-        else withTimeoutOrNull(WAIT_FOR_TV_MS) { connection.model.filterNotNull().first().startsWith(SHIELD) }
-
-    /**
-     * The package name of the app on its screen. Tries to reach the TV now and waits a moment, because it names one
-     * right after it is connected. Null if it does not, and only the TV on the phone's screen does.
-     */
-    suspend fun appOnScreen(): String? {
-        connection.reach()
-        return withTimeoutOrNull(WAIT_FOR_TV_MS) { connection.onScreen.filterNotNull().first() }
-    }
-
-    /** Tries to reach it now, for a moment. True once it can be reached. */
-    suspend fun comesBack(): Boolean {
-        connection.reach()
-        return withTimeoutOrNull(WAIT_FOR_TV_MS) { connection.isReached.first { it } } ?: false
-    }
-}
-
-/** A place for a key on [tv]'s remote. */
-sealed interface Place {
-    val tv: Tv
-    val key: OwnKey?
-
-    /** The spot number [index], and whether its key for a long press is meant. */
-    data class InSpot(override val tv: Tv, val index: Int, val isLong: Boolean = false) : Place {
-        val spot
-            get() = tv.saved.spots[index]
-
-        override val key
-            get() = spot[isLong]
-    }
-
-    /** The place number [index] on the favorites bar, and whether it was touched over the settings of the remote. */
-    data class OnBar(override val tv: Tv, val index: Int, val isFromSettings: Boolean) : Place {
-        override val key
-            get() = tv.saved.favorites.keys[index]
-    }
-}
-
-/** The TV that [key] is for. */
-fun List<Tv>.of(key: OwnKey?) = key?.let { find { tv -> tv.saved.key == it.tv } }
-
-/** What is open over the remote. */
-sealed interface Panel {
-    /** What is on the sheet that comes from the bottom. */
-    sealed interface OnSheet : Panel
-
-    /** All TVs. [problem] is what went wrong with the one that was just being paired. */
-    data class Menu(val problem: Problem? = null) : Panel
-
-    /**
-     * The code that [tv] shows is being typed. It is [ready] once the TV shows it. A Shield's code [forApps] has only
-     * digits. [place] is as in [Apps].
-     */
-    data class Code(
-        val tv: FoundTv,
-        val forApps: Boolean = false,
-        val code: String = "",
-        val ready: Boolean = false,
-        val wrong: Boolean = false,
-        val place: Place? = null,
-    ) : OnSheet
-
-    /**
-     * The [apps] of [tv], which are asked for with [pass] on a Shield. Until a Google TV has said which ones it has,
-     * they are [onlyKnown]: those that open by a link of their own. [failed] when it did not answer. [place] is where
-     * one of them is to go, or null when it is to be opened. For the favorites bar, all keys are there too.
-     */
-    data class Apps(
-        val tv: Tv,
-        val apps: List<TvApp>,
-        val pass: ShieldPass? = null,
-        val onlyKnown: Boolean = false,
-        val failed: Boolean = false,
-        val place: Place? = null,
-    ) : OnSheet {
-        val isShield
-            get() = pass != null
-    }
-
-    /**
-     * Asks whether to add House TV Apps to [tv]: over the list in [from], or over the remote when something was
-     * [touched] there that does not open without it. That can be the remote of another TV.
-     */
-    data class AddHouseTvApps(val tv: Tv, val from: Apps? = null, val touched: Tv = tv) : Panel
-
-    /** A key would have flipped to [tv], which cannot be reached. */
-    data class Away(val tv: Tv) : OnSheet
-
-    /** The remotes side by side. */
-    data object Cards : Panel
-
-    /** The settings of [tv]'s remote, over the cards, and whether they ask if Keyboard and Apps may replace keys. */
-    data class RemoteSettings(val tv: Tv, val asksToMove: Boolean = false) : OnSheet
-
-    /** All keys, one of which is for the spot at [place]. There it will control [tv]. */
-    data class Keys(val place: Place.InSpot, val tv: Tv) : OnSheet
-
-    /** What is in the spot at [place]. */
-    data class SpotKeys(val place: Place.InSpot) : OnSheet
-
-    /** The app's own settings, or the [licences] that they lead to. */
-    data class AppSettings(val licences: Boolean = false) : Panel
-}
-
-/** The place that is being filled. */
-val Panel?.place: Place?
-    get() =
-        when (this) {
-            is Panel.Keys -> place
-            is Panel.SpotKeys -> place
-            is Panel.Apps -> place
-            is Panel.AddHouseTvApps -> from?.place
-            is Panel.Code -> place
-            else -> null
-        }
-
-/** What lies under the question whether to add House TV Apps, while that is asked. */
-val Panel?.underQuestion: Panel?
-    get() = if (this is Panel.AddHouseTvApps) from else this
-
-/** Whether a place on the favorites bar is being filled that was touched over the settings. */
-val Panel?.isFromSettings
-    get() = (place as? Place.OnBar)?.isFromSettings == true
-
-/** Whether a sheet about the remote in the middle lies over the cards. */
-val Panel?.isAboutCard
-    get() = this is Panel.RemoteSettings || place != null
-
-/** Whether the remotes stand side by side, also under something else. */
-val Panel?.isZoomedOut
-    get() = this is Panel.Cards || this is Panel.AppSettings || isAboutCard
-
-/**
- * Where Back leads, one step at a time: from a question to where it was asked, from what lies over the cards to the
- * cards, and from anything else to the remote.
- */
-fun Panel?.back(): Panel? =
-    when {
-        this is Panel.AddHouseTvApps -> from
-        this is Panel.AppSettings && licences -> Panel.AppSettings()
-        this is Panel.RemoteSettings && asksToMove -> Panel.RemoteSettings(tv)
-        isFromSettings -> place?.let { Panel.RemoteSettings(it.tv) }
-        this is Panel.AppSettings || isAboutCard -> Panel.Cards
-        else -> null
-    }
-
-/** Why pairing with [tv] did not work. */
-data class Problem(val tv: FoundTv, val tooManyAttempts: Boolean)
-
 private const val PHONE_ID_LENGTH = 16
-
-/** How long a touch waits for a TV that is not connected: as long as a key press is kept for one. */
-private const val WAIT_FOR_TV_MS = KEEP_KEY_MS
 
 /** How long a TV may take to confirm a code. */
 private const val ANSWER_MS = 4_000L
 
 /** A Shield takes its code no longer than this. */
 private const val SHIELD_CODE_MS = 60_000L
-
-/** How the model of every Shield starts. */
-private const val SHIELD = "SHIELD"
 
 /**
  * A TV that has not shown up by now is probably not there. A Shield was missing from a search of 9 seconds, not of 20.
@@ -567,7 +378,7 @@ class Remotes(private val context: Context) {
                 is Panel.Apps -> (panel.place ?: return) to panel.tv
                 else -> return
             }
-        if (code == Code.APP) openApps(tv, place) else put(place, OwnKey(tv.saved.key, code))
+        if (code == NotKeys.APP) openApps(tv, place) else put(place, OwnKey(tv.saved.key, code))
     }
 
     /** What is in the spot, or the app that is being picked, is for [tv] now. That has other apps to pick from. */
@@ -758,7 +569,7 @@ class Remotes(private val context: Context) {
         val panel = openPanel.value as? Panel.Apps ?: return
         if (panel.place != null) {
             underway?.cancel()
-            return put(panel.place, OwnKey(panel.tv.saved.key, Code.APP, app))
+            return put(panel.place, OwnKey(panel.tv.saved.key, NotKeys.APP, app))
         }
         hand.opensMore()
         closePanel()

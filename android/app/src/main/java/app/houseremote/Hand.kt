@@ -1,5 +1,6 @@
 package app.houseremote
 
+import android.view.KeyEvent
 import app.houseremote.protocol.Press
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -8,14 +9,14 @@ import kotlinx.coroutines.flow.asStateFlow
 /** What opens something to move around in, so that the arrows are wanted on the TV that gets one. */
 private val OPENING =
     setOf(
-        Code.APP,
-        Code.HOME,
-        Code.MENU,
-        Code.GUIDE,
-        Code.SETTINGS,
-        Code.INPUT,
-        Code.ALL_APPS,
-        Code.PICTURE_SETTINGS,
+        NotKeys.APP,
+        KeyEvent.KEYCODE_HOME,
+        KeyEvent.KEYCODE_MENU,
+        KeyEvent.KEYCODE_GUIDE,
+        KeyEvent.KEYCODE_SETTINGS,
+        KeyEvent.KEYCODE_TV_INPUT,
+        KeyEvent.KEYCODE_ALL_APPS,
+        NotKeys.PICTURE_SETTINGS,
     )
 
 /** A Shield ignores the key for its settings, but opens them as an app, also over a video that goes on. */
@@ -115,9 +116,9 @@ class Hand(first: Tv?, private val onLast: () -> Unit) {
         val goal =
             when {
                 key.app != null -> Goal.App(key.app.id)
-                key.code == Code.PICTURE_SETTINGS -> Goal.PictureSettings
+                key.code == NotKeys.PICTURE_SETTINGS -> Goal.PictureSettings
                 // One that is known to be a Google TV gets the key, with a real long press.
-                key.code == Code.SETTINGS && tv.saysShield != false -> Goal.Settings
+                key.code == KeyEvent.KEYCODE_SETTINGS && tv.saysShield != false -> Goal.Settings
                 else -> null
             }
         if (goal == null) {

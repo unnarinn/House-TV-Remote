@@ -1,5 +1,6 @@
 package app.houseremote
 
+import android.view.KeyEvent
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -202,7 +203,7 @@ fun TvRemote(
                             greys,
                             beside.align(Alignment.CenterStart),
                         ) {
-                            actions.onKey(Code.MUTE, it)
+                            actions.onKey(KeyEvent.KEYCODE_VOLUME_MUTE, it)
                         }
                     }
                     // The first TV is the only thing that can be touched.
@@ -228,7 +229,9 @@ fun TvRemote(
                         )
                     }
                     key(tv) {
-                        PowerKey(greys, beside.align(Alignment.CenterEnd)) { actions.onKey(Code.POWER, Press.Tap) }
+                        PowerKey(greys, beside.align(Alignment.CenterEnd)) {
+                            actions.onKey(KeyEvent.KEYCODE_POWER, Press.Tap)
+                        }
                     }
                 }
                 Box(
@@ -622,7 +625,7 @@ private fun Keys(
             val side = keySize(Sizes.BACK_WEIGHT, Sizes.back)
             val home = keySize(Sizes.HOME_WEIGHT, Sizes.home)
             IconKey(R.drawable.back, Sizes.backIcon, stringResource(R.string.key_back), side) {
-                actions.onKey(Code.BACK, it)
+                actions.onKey(KeyEvent.KEYCODE_BACK, it)
             }
             IconKey(
                 R.drawable.home,
@@ -632,7 +635,7 @@ private fun Keys(
                 greys.homeLight,
                 Hold.LongPress,
             ) {
-                actions.onKey(Code.HOME, it)
+                actions.onKey(KeyEvent.KEYCODE_HOME, it)
             }
             // Works as the finger lands, so that it can be tapped or held while talking.
             VoiceKey(side, greys, voice, eclipse, actions.onVoice)
