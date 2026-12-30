@@ -30,8 +30,16 @@ android {
     lint { warningsAsErrors = true }
 
     packaging {
-        // BouncyCastle ships the same two files in each of its parts.
-        resources.pickFirsts += listOf("META-INF/LICENSE.md", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
+        // Files from the libraries that nothing here reads. Those in META-INF/services have to stay: in a release,
+        // coroutines find the main thread only through them.
+        resources.excludes +=
+            listOf(
+                "DebugProbesKt.bin",
+                "META-INF/LICENSE.md",
+                "META-INF/androidx/**/LICENSE.txt",
+                "kotlin/**",
+                "org/bouncycastle/**",
+            )
     }
 }
 

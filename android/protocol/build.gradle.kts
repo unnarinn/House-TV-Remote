@@ -6,7 +6,13 @@ plugins {
 }
 
 kotlin {
-    compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 }
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        // Hides what Java got after 17. Without it, removeFirst() on a list becomes a call that only Android 15 and
+        // newer have, and lint does not look for such calls in a module without Android. What Java had by 17 and
+        // Android got later still compiles, such as InputStream.readNBytes(int).
+        freeCompilerArgs.add("-Xjdk-release=17")
+    }
 }
 
 java {

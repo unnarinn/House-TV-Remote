@@ -48,9 +48,14 @@ jobs:
             --lineage android/signing-history.bin --rotation-min-sdk-version 28 \
             --v1-signing-enabled false --v2-signing-enabled false \
             --out "house-tv-remote-$GITHUB_REF_NAME.apk" app-release-unsigned.apk
+      # gh does not mind a draft from an earlier push of the same tag. It would make a second one with the same name.
       - name: Make a draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "::error::$GITHUB_REF_NAME has a draft or a release already. Delete the draft, or raise the version."
+            exit 1
+          fi
           gh release create "$GITHUB_REF_NAME" "house-tv-remote-$GITHUB_REF_NAME.apk" \
             --draft --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
