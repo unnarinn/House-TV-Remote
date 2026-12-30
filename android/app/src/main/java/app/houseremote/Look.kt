@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -336,11 +337,12 @@ private fun sans(weight: Int) =
 /** The text styles. */
 object Type {
     const val TV_NAME = 20
-    val tvName = style(TV_NAME, 600)
+    // Animated: scaled on their own, so they stay smooth instead of snapping to whole pixels.
+    val tvName = style(TV_NAME, 600).copy(textMotion = TextMotion.Animated)
     val leastTvName = 14.sp
     val rowName = style(17, 600)
     val state = style(13, 500)
-    val time = state.copy(fontFeatureSettings = "tnum")
+    val time = state.copy(fontFeatureSettings = "tnum", textMotion = TextMotion.Animated)
     val volume = style(15, 500).copy(fontFeatureSettings = "tnum")
     val volumeSign = style(22, 600)
     val sheetTitle = style(22, 600)

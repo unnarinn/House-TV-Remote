@@ -54,14 +54,9 @@ class VolumeTouch {
     var isDown by mutableStateOf(true)
 }
 
-/**
- * How loud the TV is, while one of the phone's volume buttons is used. When the TV does not know, the half of the bar
- * that the last [step] went to lights up instead. The bar goes soft as it goes, from Android 12 on. It gives up its
- * height before it is gone, which tells what it covers to come back.
- */
+/** Whether the volume bar is shown: a volume button is used on a [connected] TV with a [volume] or [step] to show. */
 @Composable
-fun VolumeBar(volume: Volume?, step: VolumeStep?, connected: Boolean, color: Color, touch: () -> VolumeTouch?) {
-    val look = LocalLook.current
+fun isVolumeShown(volume: Volume?, step: VolumeStep?, connected: Boolean, touch: () -> VolumeTouch?): Boolean {
     var used by remember { mutableStateOf(false) }
     val earlier = remember { touch() } // from before this TV was on screen, so not for it
     val newest = touch().takeIf { it !== earlier }
@@ -73,9 +68,21 @@ fun VolumeBar(volume: Volume?, step: VolumeStep?, connected: Boolean, color: Col
         used = false
     }
     val known = volume?.takeIf { it.max > 0 }
+    return used && connected && (known ?: step) != null
+}
+
+/**
+ * How loud the TV is, while one of the phone's volume buttons is used. When the TV does not know, the half of the bar
+ * that the last [step] went to lights up instead. The bar goes soft as it goes, from Android 12 on. It gives up its
+ * height before it is gone, which tells what it covers to come back.
+ */
+@Composable
+fun VolumeBar(volume: Volume?, step: VolumeStep?, isShown: Boolean, color: Color) {
+    val look = LocalLook.current
+    val known = volume?.takeIf { it.max > 0 }
     val last = lastOf(step) // what is on the bar while it fades away
     AnimatedVisibility(
-        used && connected && (known ?: step) != null,
+        isShown,
         enter = fadeIn(tween(VOLUME_COMES_MS)),
         exit =
             fadeOut(tween(VOLUME_GOES_MS)) +

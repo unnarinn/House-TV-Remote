@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -140,9 +139,10 @@ fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
                             val volume by tv.connection.volume.collectAsStateWithLifecycle()
                             val step by tv.connection.volumeStep.collectAsStateWithLifecycle()
                             val color = look.of(tv.saved).plain
-                            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                VolumeBar(volume, step, status == Status.Connected, color, volumeTouch)
-                                NothingToTypeIn(inVain, hasField = field != null)
+                            val showsVolume = isVolumeShown(volume, step, status == Status.Connected, volumeTouch)
+                            Box(Modifier.fillMaxWidth(), Alignment.TopCenter) {
+                                VolumeBar(volume, step, showsVolume, color)
+                                NothingToTypeIn(inVain, isHidden = field != null || showsVolume)
                             }
                         }
                     }
@@ -235,6 +235,7 @@ private fun remoteSize(isZoomedOut: Boolean, held: Boolean): State<Float> {
             else -> 1f
         }
     LaunchedEffect(aim) {
+        if (size.value == aim) return@LaunchedEffect // at rest on the first composition, so ask for no frames
         val movement =
             when {
                 aim == CardParts.HELD -> tween<Float>(460, delayMillis = 40, easing = Sink)
@@ -274,17 +275,25 @@ private fun Modifier.underHead(head: () -> Int) = layout { measurable, constrain
     layout(placeable.width, constraints.constrainHeight(placeable.height + top)) { placeable.place(0, top) }
 }
 
-/** Says so for a moment each time [touches] goes up, unless a field opens meanwhile. */
+/** Says so for a moment each time [touches] goes up, unless [isHidden] by a field or the volume bar. */
 @Composable
-private fun NothingToTypeIn(touches: Int, hasField: Boolean) {
+private fun NothingToTypeIn(touches: Int, isHidden: Boolean) {
     val look = LocalLook.current
     var isShown by remember { mutableStateOf(false) }
-    LaunchedEffect(touches) {
-        isShown = touches > 0
+    var seen by remember { mutableIntStateOf(touches) }
+    LaunchedEffect(touches, isHidden) {
+        if (isHidden) {
+            seen = touches
+            isShown = false
+            return@LaunchedEffect
+        }
+        if (touches == seen) return@LaunchedEffect
+        seen = touches
+        isShown = true
         delay(NO_FIELD_SHOWN_MS)
         isShown = false
     }
-    AnimatedVisibility(isShown && !hasField, enter = fadeIn(tween(120)), exit = fadeOut()) {
+    AnimatedVisibility(isShown && !isHidden, enter = fadeIn(tween(120)), exit = fadeOut(tween(120))) {
         Box(Modifier.height(Sizes.volume).semantics { liveRegion = LiveRegionMode.Polite }, Alignment.Center) {
             Words(
                 stringResource(R.string.no_text_field),
