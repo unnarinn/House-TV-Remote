@@ -647,7 +647,9 @@ object CardParts {
     /** The gap while a remote still fills the screen, wide enough to keep the next one out of sight. */
     val farGap = 40.dp
     val corner = 56.dp
-    val line = 2.dp
+
+    /** As thick as 2 on the finished card. */
+    val line = 2.dp / SIZE
 
     /** The selector on a card. [side] is what is left to the keys under it. */
     val side = 8.dp

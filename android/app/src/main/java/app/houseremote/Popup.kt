@@ -1,5 +1,6 @@
 package app.houseremote
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -20,13 +21,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.input.pointer.pointerInput
@@ -35,8 +31,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 
-/** One of the two answers to a [Question]. [width] is how wide it is beside the other one. */
-class Answer(val word: Int, val width: Float = 1f, val onPick: () -> Unit)
+/** One of the two answers to a question. [width] is how wide it is beside the other one. */
+class Answer(@StringRes val word: Int, val width: Float = 1f, val onPick: () -> Unit)
 
 /** What is asked about [tv]. The answer [yes] has its colour. */
 class Question(val tv: Tv, val title: String, val text: String, val no: Answer, val yes: Answer)
@@ -48,8 +44,7 @@ fun Popup(question: Question?, remotes: Remotes) {
     val focus = LocalFocusManager.current
     // The phone's keyboard would cover the answers. It may be up for a name or a search in the sheet beneath.
     LaunchedEffect(question != null) { if (question != null) focus.clearFocus() }
-    var last by remember { mutableStateOf<Question?>(null) }
-    if (question != null) last = question // what it says while it goes away
+    val last = lastOf(question) // what it says while it goes away
     AnimatedVisibility(question != null, enter = fadeIn(tween(200)), exit = fadeOut(tween(120))) {
         val shown = last ?: return@AnimatedVisibility
         Box(
@@ -64,9 +59,9 @@ fun Popup(question: Question?, remotes: Remotes) {
                 Modifier.animateEnterExit(scaleIn(tween(300, easing = Settle), .94f))
                     .padding(horizontal = Sizes.popupSide)
                     .widthIn(max = Sizes.widest - Sizes.popupSide * 2)
-                    .then(look.menuShadow?.let { Modifier.dropShadow(shape, it) } ?: Modifier)
+                    .menuShadow(look, shape)
                     .background(look.menu, shape)
-                    .pointerInput(Unit) { detectTapGestures {} } // a touch beside the answers does not close it
+                    .stopsTouches() // a touch beside the answers does not close it
                     .padding(horizontal = Sizes.popupInside)
                     .padding(top = Sizes.popupTop, bottom = Sizes.popupInside),
             ) {
@@ -87,14 +82,18 @@ fun Popup(question: Question?, remotes: Remotes) {
 }
 
 @Composable
-private fun RowScope.AnswerKey(answer: Answer, surface: Color, ink: Color) {
-    val look = LocalLook.current
+fun RowScope.AnswerKey(
+    answer: Answer,
+    surface: Color,
+    ink: Color,
+    pressed: Color = LocalLook.current.pressedArrow.compositeOver(surface),
+) {
     val name = stringResource(answer.word)
     Key(
         name,
         Modifier.weight(answer.width).height(Sizes.answer),
         { surface },
-        { look.pressedArrow.compositeOver(surface) },
+        { pressed },
         onKey = { answer.onPick() },
     ) {
         Words(name, Type.answer, { ink }, lines = 2)

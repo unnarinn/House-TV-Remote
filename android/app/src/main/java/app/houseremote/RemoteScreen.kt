@@ -61,7 +61,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -172,7 +171,7 @@ fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
             Box(
                 Modifier.cardPlace({ size }, { up }, strength = { if (isZoomedOut && card == 1f) 0f else 1f })
                     .cardLine { look.of(current?.saved).edge.copy(alpha = cardPart(size)) }
-                    .then(if (isZoomedOut) Modifier.clearAndSetSemantics {} else Modifier),
+                    .outOfReach(isZoomedOut),
             ) {
                 TvRemote(
                     current,
@@ -393,8 +392,7 @@ private fun VolumeBar(volume: Volume?, step: VolumeStep?, connected: Boolean, co
         used = false
     }
     val known = volume?.takeIf { it.max > 0 }
-    var last by remember { mutableStateOf(step) }
-    if (step != null) last = step // what is on the bar while it fades away
+    val last = lastOf(step) // what is on the bar while it fades away
     AnimatedVisibility(
         used && connected && (known ?: step) != null,
         enter = fadeIn(tween(VOLUME_COMES_MS)),

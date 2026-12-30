@@ -1,5 +1,6 @@
 package app.houseremote
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -92,7 +93,7 @@ fun Dial(
             },
     ) {
         @Composable
-        fun Arrow(label: String, code: Int, icon: Int, at: Alignment, shape: Shape) {
+        fun Arrow(label: String, code: Int, @DrawableRes icon: Int, at: Alignment, shape: Shape) {
             val tall = at == Alignment.CenterStart || at == Alignment.CenterEnd
             Box(
                 Modifier.align(at)
@@ -114,8 +115,7 @@ fun Dial(
         Arrow(stringResource(R.string.left), Code.LEFT, R.drawable.left, Alignment.CenterStart, LeftPart)
         Arrow(stringResource(R.string.right), Code.RIGHT, R.drawable.right, Alignment.CenterEnd, RightPart)
         Select(unit, greys, eclipse, Modifier.align(Alignment.Center)) { onKey(Code.SELECT, it) }
-        var lastCircle by remember { mutableStateOf(circle) }
-        if (circle != null) lastCircle = circle // what goes round while it fades away
+        val lastCircle = lastOf(circle) // what goes round while it fades away
         AnimatedVisibility(
             circle != null,
             Modifier.align(Alignment.Center),

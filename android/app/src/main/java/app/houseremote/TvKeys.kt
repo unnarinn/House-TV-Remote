@@ -2,6 +2,9 @@ package app.houseremote
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.res.stringResource
 
 /** A key that can be put in a spot. One without an [icon] has a [sign] instead, which may be its [name]. */
 class TvKey(
@@ -389,3 +392,6 @@ val OwnKey.known
 /** False for a key that only a newer version of this app has. */
 val OwnKey.isKnown
     get() = code in byCode
+
+/** The name of its app, or of the key itself when it has none. */
+@Composable @ReadOnlyComposable fun OwnKey.name() = app?.name ?: stringResource(known.name)

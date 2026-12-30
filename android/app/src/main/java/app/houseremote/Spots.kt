@@ -35,7 +35,6 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import app.houseremote.protocol.Press
@@ -94,10 +93,9 @@ private fun Spot(tv: Tv, index: Int, greys: FadingGreys, spots: SpotLook, card: 
     val isBeingFilled = (spots.filled as? Place.InSpot)?.index == index
     val plain = look.of(tv.saved).plain
     val canTouch = spots.canTouch && (spots.isCard || shown != null)
-    val reach = if (canTouch) Modifier else Modifier.clearAndSetSemantics {}
     val growing = Modifier.growing(shown)
     CompositionLocalProvider(LocalTouch provides canTouch) {
-        Box(modifier.then(reach).then(if (isBeingFilled) Modifier.ring(plain) else Modifier)) {
+        Box(modifier.outOfReach(!canTouch).then(if (isBeingFilled) Modifier.ring(plain) else Modifier)) {
             if (shown == null) {
                 Key(
                     stringResource(R.string.add_key),
@@ -113,7 +111,7 @@ private fun Spot(tv: Tv, index: Int, greys: FadingGreys, spots: SpotLook, card: 
                 }
             } else {
                 val other = spots.tvs.of(shown)
-                val name = shown.app?.name ?: stringResource(shown.known.name)
+                val name = shown.name()
                 Key(
                     if (other == null || other === tv) name else "$name, ${other.name}",
                     Modifier.matchParentSize().then(growing),
@@ -193,6 +191,6 @@ fun Modifier.dashes(color: Color, shape: Shape, strength: () -> Float = { 1f }) 
 /** As thick as the line round the card. */
 private fun Modifier.ring(color: Color) = drawWithContent {
     drawContent()
-    val width = CardParts.line.toPx() / CardParts.SIZE
+    val width = CardParts.line.toPx()
     drawCircle(color, (size.minDimension - width) / 2, style = Stroke(width))
 }
