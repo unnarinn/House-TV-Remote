@@ -176,13 +176,16 @@ fun TvRemote(
                         Modifier.outOfReach(isCovered).graphicsLayer {
                             alpha = remoteLeft * leftOnCard(card())
                         }
-                    RoundKey(
-                        R.drawable.mute,
-                        stringResource(R.string.mute),
-                        greys,
-                        beside.align(Alignment.CenterStart),
-                    ) {
-                        actions.onKey(Code.MUTE, it)
+                    // With the key, as on the D-pad and the keys below, a touch ends when another TV comes.
+                    key(tv) {
+                        RoundKey(
+                            R.drawable.mute,
+                            stringResource(R.string.mute),
+                            greys,
+                            beside.align(Alignment.CenterStart),
+                        ) {
+                            actions.onKey(Code.MUTE, it)
+                        }
                     }
                     // The first TV is the only thing that can be touched.
                     CompositionLocalProvider(LocalTouch provides !spots.isCard) {
@@ -206,7 +209,9 @@ fun TvRemote(
                             onKey = actions.onSelector,
                         )
                     }
-                    PowerKey(greys, beside.align(Alignment.CenterEnd)) { actions.onKey(Code.POWER, Press.Tap) }
+                    key(tv) {
+                        PowerKey(greys, beside.align(Alignment.CenterEnd)) { actions.onKey(Code.POWER, Press.Tap) }
+                    }
                 }
                 Box(
                     Modifier.weight(1f).graphicsLayer {
@@ -493,7 +498,8 @@ private fun Remote(
         val typing = animateFloatAsState(if (hasField) 1f else 0f, tween(400, easing = Settle), label = "typing")
         val bars = bars
         val barsAndKeyboard = WindowInsets.safeDrawing
-        val eclipse = eclipse(voice)
+        // With the key, the light of a voice does not stay for another TV.
+        val eclipse = key(tv) { eclipse(voice) }
         val size = layout.dialSize
         val reach = Modifier.outOfReach(isCovered)
         val makesRoom = Modifier.graphicsLayer {
@@ -506,11 +512,11 @@ private fun Remote(
         }
         val dial = moving(layout.dial, rest)
         Box(reach.align(Alignment.TopCenter).top { dial.value }.then(makesRoom)) {
-            Dial(size, greys, circle, eclipse, Modifier.breathing(breath), actions.onKey)
+            key(tv) { Dial(size, greys, circle, eclipse, Modifier.breathing(breath), actions.onKey) }
         }
         val home = moving(layout.home, rest)
         Box(reach.top { home.value }.graphicsLayer { alpha = 1 - typing.value }) {
-            Keys(tv, layout.scale, greys, breath, voice, eclipse, actions, hasLowKeys = place == null)
+            key(tv) { Keys(layout.scale, greys, breath, voice, eclipse, actions, hasLowKeys = place == null) }
             // Out of sight, the keys get no touches.
             if (hasField) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures {} })
         }
@@ -557,7 +563,6 @@ private fun Remote(
 
 @Composable
 private fun Keys(
-    tv: Tv?,
     scale: Float,
     greys: Greys,
     breath: () -> Float,
@@ -603,7 +608,7 @@ private fun Keys(
             // Works as the finger lands, so that it can be tapped or held while talking.
             VoiceKey(side, greys, voice, eclipse, actions.onVoice)
         }
-        LowKeys(tv, hasLowKeys) {
+        LowKeys(hasLowKeys) {
             val low = place(1f, Sizes.lowKey)
             IconKey(R.drawable.keyboard, Sizes.lowIcon, stringResource(R.string.keyboard), low) { actions.onKeyboard() }
             IconKey(R.drawable.apps, Sizes.lowIcon, stringResource(R.string.apps), low) { actions.onApps() }
@@ -611,11 +616,9 @@ private fun Keys(
     }
 }
 
-/** They fade when the favorites bar comes or goes. With the key, the remote of another TV is there at once. */
+/** They fade when the favorites bar comes or goes. */
 @Composable
-private fun LowKeys(tv: Tv?, areThere: Boolean, keys: @Composable RowScope.() -> Unit) =
-    key(tv) {
-        AnimatedVisibility(areThere, enter = fadeIn(tween(200)), exit = fadeOut(tween(120))) {
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sizes.keyGap), content = keys)
-        }
+private fun LowKeys(areThere: Boolean, keys: @Composable RowScope.() -> Unit) =
+    AnimatedVisibility(areThere, enter = fadeIn(tween(200)), exit = fadeOut(tween(120))) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sizes.keyGap), content = keys)
     }

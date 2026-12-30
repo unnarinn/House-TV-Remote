@@ -71,9 +71,9 @@ class Tv(saved: SavedTv, val connection: TvConnection, val nowPlaying: NowPlayin
     /** This TV as one that can be paired with. */
     fun toPair() = FoundTv(name, host, saved.id)
 
-    /** False also while it has not been connected yet, because only the TV itself says it. */
+    /** Null while it has not been connected yet, because only the TV itself says it. */
     val saysShield
-        get() = connection.model.value.orEmpty().startsWith(SHIELD)
+        get() = connection.model.value?.startsWith(SHIELD)
 
     /** Waits a moment for a TV that is not connected yet. Null if it stays away. */
     suspend fun isShield() =
@@ -324,6 +324,10 @@ class Remotes(private val context: Context) {
     }
 
     fun choose(tv: Tv?) = hand.choose(tv)
+
+    fun volumeButton(code: Int, repeat: Int) = hand.volumeButton(code, repeat)
+
+    fun letVolumeGo(code: Int) = hand.letVolumeGo(code)
 
     /**
      * One at a time, so that what is written last is the newest. On a phone without free storage nothing is written: a

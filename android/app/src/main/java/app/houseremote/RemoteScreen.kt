@@ -110,8 +110,10 @@ private const val NO_FIELD_SHOWN_MS = 2_000L
 /** Nobody reads a question and answers it sooner than this. Android by itself took 22 to 98 ms on a slow emulator. */
 private const val FASTEST_FINGER_MS = 500L
 
-/** One of the phone's volume buttons went down, or came up again. */
-class VolumeTouch(val isDown: Boolean)
+/** One of the phone's volume buttons went down, and [isDown] until it comes up again. */
+class VolumeTouch {
+    var isDown by mutableStateOf(true)
+}
 
 /** [volumeTouch] is the last one, or null before the first. */
 @Composable
@@ -158,7 +160,7 @@ fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
             if (open != null) connection?.showKeyboard(true)
             else if (connection?.status?.value == Status.Connected) inVain++
         }
-        val actions = actions(remotes, onKeyboard, onSelectorPressed = { held = it && current != null })
+        val actions = actions(remotes, current, onKeyboard, onSelectorPressed = { held = it && current != null })
 
         Box(Modifier.fillMaxSize().background(look.behindCards)) {
             Box(
@@ -192,12 +194,15 @@ fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
                     { headHeight = it },
                 ) { status ->
                     current?.let { tv ->
-                        val volume by tv.connection.volume.collectAsState()
-                        val step by tv.connection.volumeStep.collectAsState()
-                        val color = look.of(tv.saved).plain
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                            VolumeBar(volume, step, status == Status.Connected, color, volumeTouch)
-                            NothingToTypeIn(inVain, hasField = field != null)
+                        // With the key, nothing of the TV before this one stays on the bar.
+                        key(tv) {
+                            val volume by tv.connection.volume.collectAsState()
+                            val step by tv.connection.volumeStep.collectAsState()
+                            val color = look.of(tv.saved).plain
+                            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                VolumeBar(volume, step, status == Status.Connected, color, volumeTouch)
+                                NothingToTypeIn(inVain, hasField = field != null)
+                            }
                         }
                     }
                 }
@@ -243,9 +248,14 @@ fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
     }
 }
 
+/**
+ * What is done on [tv]'s remote. Its keys are for that TV, also in the moment when another one is chosen and not on
+ * screen yet. Voice is for the chosen one, because no other gets what the microphone hears.
+ */
 @Composable
 private fun actions(
     remotes: Remotes,
+    tv: Tv?,
     onKeyboard: () -> Unit,
     onSelectorPressed: (Boolean) -> Unit,
 ): RemoteActions {
@@ -253,7 +263,7 @@ private fun actions(
     val talk: () -> Unit = { remotes.current.value?.connection?.voice() }
     val askForMicrophone = askForMicrophone(talk)
     return RemoteActions(
-        onKey = { code, press -> remotes.current.value?.connection?.press(code, press) },
+        onKey = { code, press -> tv?.connection?.press(code, press) },
         onVoice = {
             when {
                 remotes.current.value == null -> {}
@@ -334,10 +344,12 @@ private fun remoteSize(isZoomedOut: Boolean, held: Boolean): State<Float> {
 private fun VolumeBar(volume: Volume?, step: VolumeStep?, connected: Boolean, color: Color, touch: () -> VolumeTouch?) {
     val look = LocalLook.current
     var used by remember { mutableStateOf(false) }
-    val newest = touch()
-    LaunchedEffect(newest) {
+    val earlier = remember { touch() } // from before this TV was on screen, so not for it
+    val newest = touch().takeIf { it !== earlier }
+    val isDown = newest?.isDown == true
+    LaunchedEffect(newest, isDown) {
         used = newest != null
-        if (newest?.isDown == true) return@LaunchedEffect // it stays until the button is let go
+        if (isDown) return@LaunchedEffect // it stays until the button is let go
         delay(VOLUME_SHOWN_MS)
         used = false
     }

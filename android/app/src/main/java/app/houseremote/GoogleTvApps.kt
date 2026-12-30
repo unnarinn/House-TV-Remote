@@ -2,6 +2,7 @@ package app.houseremote
 
 import app.houseremote.protocol.HOUSE_TV_APPS
 import app.houseremote.protocol.Listing
+import app.houseremote.protocol.Press
 import app.houseremote.protocol.TvApp
 import app.houseremote.protocol.appLinks
 import app.houseremote.tvapps.ListedApp
@@ -86,6 +87,7 @@ class GoogleTvApps(
      * House TV Apps all the same, and nothing else opens the picture settings, so those are tried there too.
      */
     fun open(goal: Goal, tv: Tv, hasList: Boolean, touched: Tv = tv) {
+        if (goal == Goal.Settings) return tv.connection.press(Code.SETTINGS, Press.Tap)
         if (goal is Goal.App && !hasList) return openByLink(goal, tv, touched)
         newest = Opening(tv, goal, HOUSE_TV_APPS, touched, now())
         when (goal) {
@@ -154,7 +156,7 @@ class GoogleTvApps(
      */
     fun shows(tv: Tv, app: String) {
         val before = shown.put(tv, app)
-        if (app != HOUSE_TV_APPS || before == app || tv.saysShield) return
+        if (app != HOUSE_TV_APPS || before == app || tv.saysShield == true) return
         scope.launch { if (load(tv) == null) ask(tv) }
     }
 
