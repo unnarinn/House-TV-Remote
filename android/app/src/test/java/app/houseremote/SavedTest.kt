@@ -51,7 +51,7 @@ class SavedTest {
                 """[null,null,null,null,null],"place":"AboveHome","on":false},"found":[{"name":"Películas",""" +
                 """"id":"com.example.films"}],"color":5,"name":"Smart TV Pro","host":"10.0.0.3",""" +
                 """"spots":[{},{},{},{}],"key":"bb"}],"current":"bb"}"""
-        val app = OwnKey("bb", Code.APP, TvApp("com.example.films", "Películas"))
+        val app = OwnKey("bb", NotKeys.APP, TvApp("com.example.films", "Películas"))
         val spots = listOf(Spot(OwnKey("bb", 178), app), Spot(), Spot(app), Spot(long = OwnKey("aa", 176)))
         val favorites = Favorites(true, BarPlace.AboveDial, 2, listOf(null, app, OwnKey("aa", 164), null, null))
         val shield = SavedTv("aa", "SHIELD", "10.0.0.2", "x", 3, "Den", spots, favorites)
@@ -114,7 +114,7 @@ class SavedTest {
 
     @Test
     fun `what is in the spots and on the favorites bar is read as it was saved`() {
-        val app = OwnKey("aa", Code.APP, TvApp("com.netflix.ninja", "Netflix"))
+        val app = OwnKey("aa", NotKeys.APP, TvApp("com.netflix.ninja", "Netflix"))
         val spots = listOf(Spot(OwnKey("bb", 178), app), Spot(), Spot(press = app), Spot(long = OwnKey("aa", 176)))
         val favorites = Favorites(true, BarPlace.AboveDial, 2, listOf(null, app, OwnKey("aa", 164), null, null))
         val tv = SavedTv("aa", "SHIELD", "10.0.0.2", "x", 3, "Den", spots, favorites)

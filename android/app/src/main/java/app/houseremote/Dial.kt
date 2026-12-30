@@ -1,5 +1,6 @@
 package app.houseremote
 
+import android.view.KeyEvent
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
@@ -110,11 +111,29 @@ fun Dial(
                 }
             }
         }
-        Arrow(stringResource(R.string.key_up), Code.UP, R.drawable.up, Alignment.TopCenter, UpPart)
-        Arrow(stringResource(R.string.key_down), Code.DOWN, R.drawable.down, Alignment.BottomCenter, DownPart)
-        Arrow(stringResource(R.string.key_left), Code.LEFT, R.drawable.left, Alignment.CenterStart, LeftPart)
-        Arrow(stringResource(R.string.key_right), Code.RIGHT, R.drawable.right, Alignment.CenterEnd, RightPart)
-        Select(unit, greys, eclipse, Modifier.align(Alignment.Center)) { onKey(Code.SELECT, it) }
+        Arrow(stringResource(R.string.key_up), KeyEvent.KEYCODE_DPAD_UP, R.drawable.up, Alignment.TopCenter, UpPart)
+        Arrow(
+            stringResource(R.string.key_down),
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            R.drawable.down,
+            Alignment.BottomCenter,
+            DownPart,
+        )
+        Arrow(
+            stringResource(R.string.key_left),
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            R.drawable.left,
+            Alignment.CenterStart,
+            LeftPart,
+        )
+        Arrow(
+            stringResource(R.string.key_right),
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+            R.drawable.right,
+            Alignment.CenterEnd,
+            RightPart,
+        )
+        Select(unit, greys, eclipse, Modifier.align(Alignment.Center)) { onKey(KeyEvent.KEYCODE_DPAD_CENTER, it) }
         val lastCircle = lastOf(circle) // what goes round while it fades away
         AnimatedVisibility(
             circle != null,

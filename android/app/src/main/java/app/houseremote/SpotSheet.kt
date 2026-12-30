@@ -273,7 +273,7 @@ fun ColumnScope.AppsForSpot(panel: Panel.Apps, place: Place.InSpot, remotes: Rem
     // While an app is being picked, the row says "App".
     KeyAndTv(
         place,
-        OwnKey(panel.tv.saved.key, Code.APP),
+        OwnKey(panel.tv.saved.key, NotKeys.APP),
         panel.tv,
         picker,
         onKey = { remotes.openKeys(place, panel.tv) },

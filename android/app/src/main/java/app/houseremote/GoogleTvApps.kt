@@ -1,5 +1,6 @@
 package app.houseremote
 
+import android.view.KeyEvent
 import app.houseremote.protocol.HOUSE_TV_APPS
 import app.houseremote.protocol.Listing
 import app.houseremote.protocol.Press
@@ -89,7 +90,7 @@ class GoogleTvApps(
      * House TV Apps all the same, and nothing else opens the picture settings, so those are tried there too.
      */
     fun open(goal: Goal, tv: Tv, hasList: Boolean, touched: Tv = tv) {
-        if (goal == Goal.Settings) return tv.connection.press(Code.SETTINGS, Press.Tap)
+        if (goal == Goal.Settings) return tv.connection.press(KeyEvent.KEYCODE_SETTINGS, Press.Tap)
         if (goal is Goal.App && !hasList) return openByLink(goal, tv, touched)
         newest = Opening(tv, goal, HOUSE_TV_APPS, touched, now())
         when (goal) {

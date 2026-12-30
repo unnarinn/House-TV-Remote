@@ -1,5 +1,6 @@
 package app.houseremote
 
+import android.view.KeyEvent
 import app.houseremote.protocol.HOUSE_TV_APPS
 import app.houseremote.protocol.Press
 import app.houseremote.protocol.TvApp
@@ -352,7 +353,7 @@ class GoogleTvAppsTest {
         val expected = listOf(opens + FILMS, opens + linked, picture, appLinks.getValue(linked), picture)
         assertEquals(expected, denLink.opened)
         // The settings of the TV have a key, which needs no list.
-        assertEquals(List(2) { Code.SETTINGS to Press.Tap }, denLink.sent)
+        assertEquals(List(2) { KeyEvent.KEYCODE_SETTINGS to Press.Tap }, denLink.sent)
         assertEquals(null, panel.value)
         denLink.opened.clear()
         apps.open(films, den, hasList = false, touched = bedroom)
