@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -58,16 +59,18 @@ fun Dial(
     onKey: (Int, Press) -> Unit,
 ) {
     val unit = size / DialParts.WIDTH
-    var pressed by remember { mutableStateOf<Alignment?>(null) }
+    // Two fingers can hold an arrow each. The D-pad leans towards the one that was touched last.
+    val pressed = remember { mutableStateListOf<Alignment>() }
     val towards =
-        when (pressed) {
+        when (pressed.lastOrNull()) {
             Alignment.TopCenter -> Offset(0f, -1f)
             Alignment.BottomCenter -> Offset(0f, 1f)
             Alignment.CenterStart -> Offset(-1f, 0f)
             Alignment.CenterEnd -> Offset(1f, 0f)
             else -> Offset.Zero
         }
-    val lean by animateOffsetAsState(towards, tween(if (pressed != null) 80 else 300, easing = Settle), label = "lean")
+    val lean by
+        animateOffsetAsState(towards, tween(if (pressed.isEmpty()) 300 else 80, easing = Settle), label = "lean")
 
     Box(
         modifier
@@ -88,14 +91,14 @@ fun Dial(
                 Modifier.align(at)
                     .then(if (tall) Modifier.size(size / 2, size) else Modifier.size(size, size / 2))
                     .clip(shape)
-                    .background(if (pressed == at) greys.pressedArrow else Color.Transparent)
-                    .touch(Hold.Repeat, { pressed = if (it) at else null }, onKey = { onKey(code, it) }),
+                    .background(if (at in pressed) greys.pressedArrow else Color.Transparent)
+                    .touch(Hold.Repeat, { if (it) pressed += at else pressed -= at }, onKey = { onKey(code, it) }),
             ) {
                 // The four touch areas overlap as rectangles, so only the arrow itself is what a screen reader finds.
                 Box(
                     Modifier.align(at).padding(unit * DialParts.ARROW_TO_EDGE).spoken(label) { onKey(code, it) },
                 ) {
-                    Icon(icon, unit * DialParts.ARROW, if (pressed == at) greys.pressedIcon else greys.icon)
+                    Icon(icon, unit * DialParts.ARROW, if (at in pressed) greys.pressedIcon else greys.icon)
                 }
             }
         }

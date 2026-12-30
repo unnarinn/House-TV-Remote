@@ -93,7 +93,7 @@ enum class Hold {
     /** The key works the moment it is touched, and repeats while it is held. */
     Repeat,
 
-    /** Something opens on the phone while the finger is still down, and a colour shows it coming. */
+    /** Something else happens while the finger is still down, and a colour shows it coming. */
     Open,
 }
 
@@ -120,23 +120,27 @@ private fun Modifier.spokenHold(onHold: () -> Unit) = semantics {
  * app is left. A key for a TV belongs in `key(tv)`: when another TV comes, the touch ends, with "up" for the TV that it
  * began on. The phone vibrates as the finger lands, unless its owner has turned touch vibration off. [onFinger] is told
  * how far from the left it landed.
+ *
+ * What makes the whole remote smaller while it is held [movesAway] from the finger, which may then be as far outside it
+ * as it is high.
  */
 @Composable
 fun Modifier.touch(
     hold: Hold = Hold.No,
     onPressed: (Boolean) -> Unit = {},
     onFinger: (Float) -> Unit = {},
+    movesAway: Boolean = false,
     onKey: (Press) -> Unit,
 ): Modifier {
     if (!LocalTouch.current) return this
     val send by rememberUpdatedState(onKey)
     val pressed by rememberUpdatedState(onPressed)
+    val landed by rememberUpdatedState(onFinger)
     val vibration = LocalHapticFeedback.current
-    return pointerInput(hold) {
-        // What opens something makes the whole remote smaller while it is held, and moves away from the finger.
-        val slack = if (hold == Hold.Open) size.height.toFloat() else Sizes.slack.toPx()
+    return pointerInput(hold, movesAway) {
+        val slack = if (movesAway) size.height.toFloat() else Sizes.slack.toPx()
         awaitEachGesture {
-            onFinger(awaitFirstDown().position.x)
+            landed(awaitFirstDown().position.x)
             pressed(true)
             vibration.performHapticFeedback(HapticFeedbackType.VirtualKey)
             try {
@@ -203,10 +207,11 @@ private class KeyShape(private val rest: Dp, private val pressed: Dp, private va
 
 /**
  * A button. Pressed, its corners tighten and what is in it shrinks a little. A [round] one stays round and shrinks as a
- * whole. [line] is the colour of a thin line inside its edge, and [light] that of a soft light in the middle, which
- * goes out while it is pressed. [held] is the colour that spreads from the finger while a key with [Hold.Open] is held;
- * without it nothing spreads. [over] draws on top of the button, also outside its edge, and is told the shape it has at
- * that moment.
+ * whole. One that shows no surface has [pressedColor] without its alpha as [color]: [Color.Transparent] is black, which
+ * would show while the press fades. [line] is the colour of a thin line inside its edge, and [light] that of a soft
+ * light in the middle, which goes out while it is pressed. [held] is the colour that spreads from the finger while a
+ * key with [Hold.Open] is held; without it nothing spreads. [movesAway] is as for [touch]. [over] draws on top of the
+ * button, also outside its edge, and is told the shape it has at that moment.
  */
 @Composable
 fun Key(
@@ -221,6 +226,7 @@ fun Key(
     light: Color = Color.Transparent,
     hold: Hold = Hold.No,
     held: Color = Color.Transparent,
+    movesAway: Boolean = false,
     over: (DrawScope.(RoundRect) -> Unit)? = null,
     onPressed: (Boolean) -> Unit = {},
     onKey: (Press) -> Unit,
@@ -286,6 +292,7 @@ fun Key(
                     onPressed(it)
                 },
                 onFinger = { finger = it },
+                movesAway = movesAway,
                 onKey = onKey,
             ),
         contentAlignment = Alignment.Center,

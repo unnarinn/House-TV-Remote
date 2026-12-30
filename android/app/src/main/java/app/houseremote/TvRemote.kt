@@ -424,6 +424,7 @@ private fun Selector(
             pressedCorner = corner,
             line = { color.line.copy(alpha = first()) },
             hold = hold,
+            movesAway = hold == Hold.Open,
             onPressed = onPressed,
             onKey = onKey,
         ) {

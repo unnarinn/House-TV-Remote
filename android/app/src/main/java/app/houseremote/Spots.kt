@@ -1,5 +1,6 @@
 package app.houseremote
 
+import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
@@ -86,6 +87,7 @@ private fun Spot(tv: Tv, index: Int, greys: Greys, spots: SpotLook, card: () -> 
     val plain = look.of(tv.saved).plain
     val canTouch = spots.canTouch && (spots.isCard || shown != null)
     val reach = if (canTouch) Modifier else Modifier.clearAndSetSemantics {}
+    val growing = Modifier.growing(shown)
     CompositionLocalProvider(LocalTouch provides canTouch) {
         Box(modifier.then(reach).then(if (isBeingFilled) Modifier.ring(plain) else Modifier)) {
             if (shown == null) {
@@ -94,7 +96,7 @@ private fun Spot(tv: Tv, index: Int, greys: Greys, spots: SpotLook, card: () -> 
                     Modifier.matchParentSize()
                         .graphicsLayer { alpha = card() }
                         .then(if (isBeingFilled) Modifier else Modifier.dashes(look.emptySpot)),
-                    Color.Transparent,
+                    look.raised.copy(alpha = 0f),
                     look.raised,
                     round = true,
                     onKey = { spots.onSpot(tv, index, it) },
@@ -106,7 +108,7 @@ private fun Spot(tv: Tv, index: Int, greys: Greys, spots: SpotLook, card: () -> 
                 val name = shown.app?.name ?: stringResource(shown.known.name)
                 Key(
                     if (other == null || other === tv) name else "$name, ${other.name}",
-                    Modifier.matchParentSize().growing(shown),
+                    Modifier.matchParentSize().then(growing),
                     greys.button,
                     greys.pressedRound,
                     round = true,
@@ -142,17 +144,22 @@ private fun colorsOf(other: Tv): Pair<Color, Float> {
     return if (status == Status.Connected) color.plain to look.connected.logo else color.muted to look.notConnected.logo
 }
 
-/** A key that was just put there grows to its size. */
+/**
+ * A key that was just put there grows to its size. An empty place needs this too, with nothing [shown], or its first
+ * key would count as one that was always there.
+ */
 @Composable
 fun Modifier.growing(shown: OwnKey?): Modifier {
-    val size = remember { Animatable(1f) }
     var before by remember { mutableStateOf(shown) }
-    LaunchedEffect(shown) {
-        if (shown == before) return@LaunchedEffect
+    // Small from the start, because the first frame with the key is drawn before the effect runs.
+    val size =
+        remember(shown) {
+            val isNew = shown != null && shown != before
+            Animatable(if (isNew && ValueAnimator.areAnimatorsEnabled()) Sizes.NEW_KEY else 1f)
+        }
+    LaunchedEffect(size) {
         before = shown
-        if (shown == null) return@LaunchedEffect
-        size.snapTo(Sizes.NEW_KEY)
-        size.animateTo(1f, tween(400, easing = Bounce))
+        if (size.value < 1f) size.animateTo(1f, tween(400, easing = Bounce))
     }
     return graphicsLayer {
         scaleX = size.value

@@ -544,7 +544,10 @@ object Sizes {
     val emptyBarIcon = 25.dp
     val besideBarName = 5.dp
 
-    /** The smallest that text on the bar and the times of a video get, whatever text size the phone is set to. */
+    /**
+     * The smallest that text on the bar, the times of a video and the words about a text field get, whatever text size
+     * the phone is set to.
+     */
     val leastWords = 10.dp
 
     /** Its settings, which are cut as the bar is. */

@@ -213,12 +213,13 @@ fun TvRow(
     Key(
         label,
         Modifier.fillMaxWidth().heightIn(min = Sizes.row).semantics { selected = tick != null },
-        color = if (tick != null) look.currentRow else Color.Transparent,
+        color = if (tick != null) look.currentRow else look.pressedRow.copy(alpha = 0f),
         pressedColor = look.pressedRow,
         corner = Sizes.rowCorner,
         pressedCorner = Sizes.rowCorner,
         hold = if (onHold != null) Hold.Open else Hold.No,
         held = held,
+        movesAway = onHold != null,
         onPressed = onPressed,
         onKey = { press ->
             when (press) {
