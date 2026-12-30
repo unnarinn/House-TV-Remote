@@ -192,10 +192,14 @@ class GooglePlay(private val context: Context) {
 
     private fun load(address: String): ByteArray {
         val connection = URL(address).openConnection() as HttpURLConnection
-        connection.connectTimeout = PATIENCE_MS
-        connection.readTimeout = PATIENCE_MS
-        if (connection.responseCode == HttpURLConnection.HTTP_NOT_FOUND) throw NotInPlayException()
-        return connection.inputStream.use { it.readBytes() }
+        try {
+            connection.connectTimeout = PATIENCE_MS
+            connection.readTimeout = PATIENCE_MS
+            if (connection.responseCode == HttpURLConnection.HTTP_NOT_FOUND) throw NotInPlayException()
+            return connection.inputStream.use { it.readBytes() }
+        } finally {
+            connection.disconnect()
+        }
     }
 }
 

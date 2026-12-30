@@ -496,9 +496,17 @@ class Remotes(private val context: Context) {
         openPanel.value = Panel.Code(tv)
         underway =
             scope.launch(Dispatchers.IO) {
+                val identity =
+                    try {
+                        saved.identity
+                    } catch (_: IOException) {
+                        ensureActive()
+                        onCode { if (it.tv != tv) it else Panel.Menu(Problem(tv, PairingProblem.NoFreeStorage)) }
+                        return@launch
+                    }
                 try {
                     val key =
-                        Pairing(saved.identity, phoneName, wifi.socket()).useUntilCancelled { pairing ->
+                        Pairing(identity, phoneName, wifi.socket()).useUntilCancelled { pairing ->
                             pairing.start(InetSocketAddress(tv.host, PAIRING_PORT))
                             codes.tryReceive() // forgets a code typed for an earlier TV
                             onCode { it.copy(ready = true) }
@@ -509,10 +517,10 @@ class Remotes(private val context: Context) {
                     ensureActive()
                     paired(tv, key)
                 } catch (e: IOException) {
-                    onCode {
-                        if (it.tv != tv) it
-                        else Panel.Menu(Problem(tv, tooManyAttempts = e is TooManyAttemptsException))
-                    }
+                    val reason =
+                        if (e is TooManyAttemptsException) PairingProblem.TooManyAttempts
+                        else PairingProblem.NotAnswering
+                    onCode { if (it.tv != tv) it else Panel.Menu(Problem(tv, reason)) }
                 }
             }
     }
@@ -546,11 +554,7 @@ class Remotes(private val context: Context) {
                 val before = empty.copy(apps = known?.apps.orEmpty(), pass = known?.pass)
                 val next = if (known != null) before else Panel.Code(tv.toPair(), forApps = true, place = place)
                 if (!openPanel.compareAndSet(under, next)) return@launch
-                onShield(before, mayAsk = isAskedFor) { pass ->
-                    val apps = list()
-                    saveApps(tv, SavedApps(pass, apps))
-                    replace(before, before.copy(apps = apps, pass = pass))
-                }
+                onShield(before, mayAsk = isAskedFor) { pass -> showList(before, pass) }
             }
     }
 
@@ -580,12 +584,15 @@ class Remotes(private val context: Context) {
             }
     }
 
-    /** Opens the app with the package name [id] on the Shield of [panel]. */
+    /** Opens the app with the package name [id] on the Shield of [panel], or shows its current apps if it is gone. */
     private suspend fun start(id: String, panel: Panel.Apps) =
-        onShield(panel) {
-            start(id)
-            onCode { null }
-        }
+        onShield(panel) { pass -> if (start(id)) onCode { null } else showList(panel, pass) }
+
+    private suspend fun ShieldApps.showList(before: Panel.Apps, pass: ShieldPass) {
+        val apps = list()
+        saveApps(before.tv, SavedApps(pass, apps))
+        replace(before, before.copy(apps = apps, pass = pass, failed = false))
+    }
 
     /**
      * Opens [panel] where [before] or another one that came from it is or was. Ends the coroutine that wanted to when
