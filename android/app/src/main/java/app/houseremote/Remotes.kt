@@ -638,7 +638,6 @@ class Remotes(private val context: Context) {
                     ensureActive()
                     paired(tv, key)
                 } catch (e: IOException) {
-                    ensureActive()
                     onCode {
                         if (it.tv != tv) it
                         else Panel.Menu(Problem(tv, tooManyAttempts = e is TooManyAttemptsException))
@@ -755,7 +754,6 @@ class Remotes(private val context: Context) {
                 }
             }
         } catch (e: IOException) {
-            currentCoroutineContext().ensureActive()
             hops.add("Apps of a Shield: ${e.javaClass.simpleName}")
             follow(panel.copy(pass = pass ?: panel.pass, failed = true), panel)
         }

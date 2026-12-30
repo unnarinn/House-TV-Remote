@@ -5,7 +5,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.security.cert.X509Certificate
+import java.security.GeneralSecurityException
 import javax.net.ssl.SSLSocket
 import okio.Buffer
 import okio.ByteString
@@ -78,11 +78,13 @@ class ShieldApps(private val socket: Socket) : AutoCloseable {
         ask(ACCESS, TRY_CODE, TypedCode(code, phone).encodeByteString())
         val tried = CodeAnswer.ADAPTER.decode(answer(ACCESS, CODE_TRIED))
         if (tried.result != PAIRED) return null
-        val shield = tls.session.peerCertificates[0] as X509Certificate
-        return ShieldPass(
-            Identity.load(tried.private_key.toByteArray(), tried.certificate.toByteArray()),
-            shield.keyHash(),
-        )
+        val identity =
+            try {
+                Identity.load(tried.private_key.toByteArray(), tried.certificate.toByteArray())
+            } catch (e: GeneralSecurityException) {
+                throw IOException("the Shield gave a key that cannot be read", e)
+            }
+        return ShieldPass(identity, tls.peerCertificate.keyHash())
     }
 
     /** The apps on the Shield's home screen, by name. It lists some of them twice. */
@@ -147,6 +149,7 @@ internal class EnvelopeReader(private val input: InputStream) {
     private fun waitFor(length: () -> Long?): Long {
         while (true) {
             length()?.let { if (it > 0) return it }
+            if (arrived.size > MAX_MESSAGE) throw IOException("no end in ${arrived.size} bytes")
             val count = input.read(chunk)
             if (count < 0) throw IOException("the Shield closed the connection")
             arrived.write(chunk, 0, count)

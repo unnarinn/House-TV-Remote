@@ -28,6 +28,9 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 
 private const val YEAR_MS = 365L * 24 * 60 * 60 * 1000
 
+/** Far above the 39 ms of the slowest connection measured to a real TV. */
+internal const val CONNECT_MS = 1_000
+
 /** This installation's key and certificate. A TV remembers the certificate when it is paired. */
 class Identity(val key: PrivateKey, val certificate: X509Certificate) {
 
@@ -63,14 +66,20 @@ class Identity(val key: PrivateKey, val certificate: X509Certificate) {
                 parseCertificate(certificateBytes),
             )
 
+        /** Android gives null for a PKCS#7 file that has no certificate in it. */
         private fun parseCertificate(bytes: ByteArray) =
-            CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(bytes)) as X509Certificate
+            CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(bytes)) as? X509Certificate
+                ?: throw CertificateException("no certificate")
     }
 }
 
 /** SHA-256 of the certificate's public key, in hex. It is how a TV is recognised, whatever its address. */
 fun X509Certificate.keyHash(): String =
     MessageDigest.getInstance("SHA-256").digest(publicKey.encoded).joinToString("") { "%02x".format(it) }
+
+/** What the other side showed in the handshake. */
+internal val SSLSocket.peerCertificate
+    get() = session.peerCertificates[0] as X509Certificate
 
 /** The machine that answered is not the TV that was paired. */
 class WrongTvException : CertificateException("another key than the paired one")
@@ -99,7 +108,7 @@ private class OneKeyTrust(private val expected: String?) : X509TrustManager {
  */
 internal fun openTls(socket: Socket, address: InetSocketAddress, identity: Identity?, tvKey: String?): SSLSocket {
     socket.tcpNoDelay = true
-    socket.connect(address, 1_000)
+    socket.connect(address, CONNECT_MS)
     val store =
         KeyStore.getInstance(KeyStore.getDefaultType()).apply {
             load(null)

@@ -5,7 +5,6 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.MessageDigest
-import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPublicKey
 import javax.net.ssl.SSLSocket
 import okio.ByteString.Companion.toByteString
@@ -41,6 +40,7 @@ class TooManyAttemptsException : IOException("the TV makes new pairings wait")
 class Pairing(private val identity: Identity, private val name: String, private val socket: Socket) : AutoCloseable {
 
     private lateinit var tls: SSLSocket
+    private lateinit var tvPublicKey: RSAPublicKey
 
     /** Returns once the TV shows its code. */
     fun start(address: InetSocketAddress) {
@@ -50,6 +50,8 @@ class Pairing(private val identity: Identity, private val name: String, private 
             } catch (e: SocketTimeoutException) {
                 if (socket.isConnected) throw TooManyAttemptsException() else throw e
             }
+        tvPublicKey =
+            tls.peerCertificate.publicKey as? RSAPublicKey ?: throw IOException("the TV's key is not an RSA key")
         val hex = CodeFormat(HEX, CODE_LENGTH)
         ask(PairingMessage(request = PairingRequest("atvremote", name)))
         ask(PairingMessage(options = PairingOptions(input = listOf(hex), preferred_role = TYPES_THE_CODE)))
@@ -59,12 +61,8 @@ class Pairing(private val identity: Identity, private val name: String, private 
 
     /** False for a mistyped code. The TV is not told and keeps waiting for another try. */
     fun send(code: String): Boolean {
-        val secret =
-            pairingSecret(
-                identity.certificate.publicKey as RSAPublicKey,
-                tv.publicKey as RSAPublicKey,
-                code,
-            ) ?: return false
+        val phonePublicKey = identity.certificate.publicKey as RSAPublicKey
+        val secret = pairingSecret(phonePublicKey, tvPublicKey, code) ?: return false
         write(PairingMessage(secret = Secret(secret.toByteString())))
         return true
     }
@@ -75,11 +73,8 @@ class Pairing(private val identity: Identity, private val name: String, private 
      */
     fun answer(): String {
         if (read().secret_ack == null) throw IOException("the TV did not confirm")
-        return tv.keyHash()
+        return tls.peerCertificate.keyHash()
     }
-
-    private val tv
-        get() = tls.session.peerCertificates[0] as X509Certificate
 
     private fun ask(message: PairingMessage) {
         write(message)

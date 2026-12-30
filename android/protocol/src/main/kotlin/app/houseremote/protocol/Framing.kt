@@ -6,7 +6,7 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /** Far above any real message, so a corrupt length cannot make the app allocate gigabytes. */
-private const val MAX_FRAME = 1 shl 20
+internal const val MAX_MESSAGE = 1 shl 20
 
 /** Reads one message: its length as a varint, then that many bytes. Returns null when the other side closed cleanly. */
 internal fun InputStream.readFrame(): ByteArray? {
@@ -20,7 +20,7 @@ internal fun InputStream.readFrame(): ByteArray? {
         shift += 7
         if (shift > 21) throw IOException("length is too long")
     }
-    if (length > MAX_FRAME) throw IOException("message of $length bytes")
+    if (length > MAX_MESSAGE) throw IOException("message of $length bytes")
     val frame = ByteArray(length)
     var filled = 0
     while (filled < length) {

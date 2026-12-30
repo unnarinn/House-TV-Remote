@@ -10,8 +10,10 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.KeyFactory
+import java.security.KeyPairGenerator
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.RSAPublicKeySpec
+import java.util.Date
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -25,6 +27,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import okio.ByteString.Companion.toByteString
+import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -140,6 +146,23 @@ class WireTest {
             assertTrue(it.send(code))
             assertEquals(tv.keyHash, it.answer())
         }
+    }
+
+    /** The proof of the code is made from RSA keys, which all real TVs have. */
+    @Test
+    fun `a device with another kind of key is turned away before it shows a code`() {
+        val pair = KeyPairGenerator.getInstance("EC").generateKeyPair()
+        val name = X500Name("CN=atvremote/1")
+        val now = Date()
+        val certificate =
+            JcaX509v3CertificateBuilder(name, BigInteger.ONE, now, now, name, pair.public)
+                .build(JcaContentSignerBuilder("SHA256withECDSA").build(pair.private))
+        tv.close()
+        tv = FakeTv(pingMs = 200, Identity(pair.private, JcaX509CertificateConverter().getCertificate(certificate)))
+        assertThrows(IOException::class.java) {
+            Pairing(phone, "Phone", Socket()).use { it.start(tv.pairingAddress) }
+        }
+        assertTrue("was asked for a code", tv.heard.isEmpty())
     }
 
     /** The bytes are from people who read them off real TVs. */
@@ -448,6 +471,22 @@ class WireTest {
                 TlsLink.open({ socket }, tv.remoteAddress, me, tv.keyHash, DeviceInfo())
             }
         until { tv.isConnected }
+        attempt.cancel()
+        assertThrows(CancellationException::class.java) { runBlocking { attempt.await() } }
+        assertTrue(socket.isClosed)
+    }
+
+    @Test
+    fun `giving up a pairing hangs up, and does not count as a failure`() = runBlocking {
+        val socket = Socket()
+        val attempt =
+            async(Dispatchers.IO) {
+                Pairing(phone, "Phone", socket).useUntilCancelled {
+                    it.start(tv.pairingAddress)
+                    it.answer()
+                }
+            }
+        until { tv.code != null }
         attempt.cancel()
         assertThrows(CancellationException::class.java) { runBlocking { attempt.await() } }
         assertTrue(socket.isClosed)
