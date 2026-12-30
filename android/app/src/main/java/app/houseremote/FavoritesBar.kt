@@ -67,16 +67,16 @@ private fun barShape(isFirst: Boolean, isLast: Boolean): Shape {
 
 /** The favorites of [tv]'s remote. [scale] is how much of their size the keys of that have. */
 @Composable
-fun FavoritesBar(tv: Tv, scale: Float, greys: FadingGreys, look: SpotLook, card: () -> Float, breath: () -> Float) {
+fun FavoritesBar(tv: Tv, scale: Float, greys: FadingGreys, spots: SpotLook, card: () -> Float, breath: () -> Float) {
     val size = tv.saved.favorites.size
     // It shrinks with the bar, but not to less than the icon of a key.
     val appIcon = (Sizes.barAppIcon * scale).coerceAtLeast(Sizes.barIcon)
     Row(
-        Modifier.onPlaced { look.places?.barIsAt(it) }.fillMaxWidth().height(Sizes.bar * scale).breathing(breath),
+        Modifier.onPlaced { spots.places?.barIsAt(it) }.fillMaxWidth().height(Sizes.bar * scale).breathing(breath),
         Arrangement.spacedBy(Sizes.barGap),
     ) {
         for (index in 0 until size) key(tv, index) {
-            Favorite(tv, index, barShape(index == 0, index == size - 1), appIcon, greys, look, card)
+            Favorite(tv, index, barShape(isFirst = index == 0, isLast = index == size - 1), appIcon, greys, spots, card)
         }
     }
 }
@@ -88,26 +88,26 @@ private fun RowScope.Favorite(
     shape: Shape,
     appIcon: Dp,
     greys: FadingGreys,
-    bar: SpotLook,
+    spots: SpotLook,
     card: () -> Float,
 ) {
     val look = LocalLook.current
     val key = tv.saved.favorites.keys[index]
     val plain = look.of(tv.saved).plain
-    val isBeingFilled = (bar.filled as? Place.OnBar)?.index == index
+    val isBeingFilled = (spots.filled as? Place.OnBar)?.index == index
     val mark =
         when {
             isBeingFilled -> Modifier.border(CardParts.line, plain, shape)
             key == null -> Modifier.dashes(look.emptySpot, shape, card)
             else -> Modifier
         }
-    CompositionLocalProvider(LocalTouch provides bar.canTouch) {
+    CompositionLocalProvider(LocalTouch provides spots.canTouch) {
         Key(
             if (key == null) stringResource(R.string.add_key) else key.name(),
             Modifier.weight(1f)
                 .fillMaxHeight()
-                .onPlaced { bar.places?.favoriteIsAt(index, it) }
-                .outOfReach(!bar.canTouch)
+                .onPlaced { spots.places?.favoriteIsAt(index, it) }
+                .outOfReach(!spots.canTouch)
                 .then(mark)
                 .clip(shape)
                 // On a card, an empty place has only its line.
@@ -115,8 +115,8 @@ private fun RowScope.Favorite(
             { greys.pressedRound().copy(alpha = 0f) },
             greys.pressedRound,
             corner = 0.dp,
-            hold = if (bar.isCard || key == null) Hold.No else Spot(key).hold,
-            onKey = { bar.onFavorite(tv, index, it) },
+            hold = if (spots.isCard || key == null) Hold.No else Spot(key).hold,
+            onKey = { spots.onFavorite(tv, index, it) },
         ) { pressed ->
             Box(Modifier.growing(key), Alignment.Center) {
                 val color = if (pressed) greys.pressedIcon else greys.icon
@@ -181,11 +181,11 @@ fun BarSettings(tv: Tv, remotes: Remotes) {
         ) {
             Column(Modifier.padding(top = Sizes.barGap), Arrangement.spacedBy(Sizes.barGap)) {
                 val sizes = (FEWEST_FAVORITES..MOST_FAVORITES).toList()
-                Choices(tv, sizes, favorites.size, isLast = false, { it.toString() }) {
+                Choices(tv, sizes, favorites.size, Type.setting, isLast = false, { it.toString() }) {
                     remotes.changeBar(tv) { copy(size = it) }
                 }
                 val names = BarPlace.entries.associateWith { it.word() }
-                Choices(tv, BarPlace.entries, favorites.place, isLast = true, names::getValue) {
+                Choices(tv, BarPlace.entries, favorites.place, Type.choice, isLast = true, names::getValue) {
                     remotes.changeBar(tv) { copy(place = it) }
                 }
             }
@@ -255,6 +255,7 @@ private fun <T> Choices(
     tv: Tv,
     all: List<T>,
     chosen: T,
+    style: TextStyle,
     isLast: Boolean,
     word: (T) -> String,
     onPick: (T) -> Unit,
@@ -274,7 +275,6 @@ private fun <T> Choices(
                 corner = 0.dp,
                 onKey = { onPick(each) },
             ) {
-                val style = if (isLast) Type.choice else Type.setting
                 Words(word(each), style, { if (isChosen) color.onFill else look.ink }, lines = 2)
             }
         }

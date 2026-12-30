@@ -169,14 +169,18 @@ fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
 
         Box(Modifier.fillMaxSize().background(look.behindCards)) {
             Box(
-                Modifier.cardPlace({ size }, { up }, strength = { if (isZoomedOut && card == 1f) 0f else 1f })
+                Modifier.cardPlace(
+                        size = { size },
+                        up = { up },
+                        strength = { if (isZoomedOut && card == 1f) 0f else 1f },
+                    )
                     .cardLine { look.of(current?.saved).edge.copy(alpha = cardPart(size)) }
                     .outOfReach(isZoomedOut),
             ) {
                 TvRemote(
                     current,
-                    { cardPart(size) },
-                    panel.takeUnless { isZoomedOut },
+                    card = { cardPart(size) },
+                    open = panel.takeUnless { isZoomedOut },
                     hasField = field != null,
                     loudness = { remotes.loudness.value },
                     actions,
@@ -198,7 +202,7 @@ fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
                             if (key == null) remotes.openFavorite(index) else remotes.touch(tv, Spot(key), touch)
                         },
                     ),
-                    { headHeight = it },
+                    onHead = { headHeight = it },
                 ) { status ->
                     current?.let { tv ->
                         // With the key, nothing of the TV before this one stays on the bar.
@@ -227,11 +231,11 @@ fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
                 Cards(
                     remotes,
                     panel,
-                    { size },
-                    { up },
-                    { card },
+                    size = { size },
+                    up = { up },
+                    card = { card },
                     onAppSettings = { appSettingsButton = it },
-                    ::placesOf,
+                    places = ::placesOf,
                 )
             TypingBar(field, look.of(current?.saved).plain, connection)
             // The sheet lies over the cards, but the favorites bar can be touched beside it.
@@ -419,7 +423,7 @@ private fun VolumeBar(volume: Volume?, step: VolumeStep?, connected: Boolean, co
             Arrangement.spacedBy(Sizes.volumeGap),
             Alignment.CenterVertically,
         ) {
-            Icon(if (volume?.muted == true) R.drawable.mute else R.drawable.volume, Sizes.eraseIcon, { look.quiet })
+            Icon(if (volume?.muted == true) R.drawable.mute else R.drawable.volume_up, Sizes.volumeIcon, { look.quiet })
             Box(Modifier.weight(1f).height(Sizes.volumeLine).clip(CircleShape).background(look.raised)) {
                 if (known != null) Level(known, color) else Half(last, louder, color)
             }

@@ -70,7 +70,7 @@ fun BoxScope.Spots(
     upper: () -> Dp,
     lower: () -> Dp,
     greys: FadingGreys,
-    look: SpotLook,
+    spots: SpotLook,
     card: () -> Float,
     breath: () -> Float,
 ) {
@@ -78,7 +78,7 @@ fun BoxScope.Spots(
         val side = if (index % 2 == 0) Alignment.TopStart else Alignment.TopEnd
         val top = if (index < 2) upper else lower
         val place = Modifier.align(side).padding(horizontal = Sizes.besideSpot).top(top).size(size)
-        Spot(tv, index, greys, look, card, place.onPlaced { look.places?.spotIsAt(index, it) }.breathing(breath))
+        SpotKey(tv, index, greys, spots, card, place.onPlaced { spots.places?.spotIsAt(index, it) }.breathing(breath))
     }
 }
 
@@ -86,7 +86,7 @@ fun BoxScope.Spots(
 fun Modifier.top(top: () -> Dp) = offset { IntOffset(0, top().roundToPx()) }
 
 @Composable
-private fun Spot(tv: Tv, index: Int, greys: FadingGreys, spots: SpotLook, card: () -> Float, modifier: Modifier) {
+private fun SpotKey(tv: Tv, index: Int, greys: FadingGreys, spots: SpotLook, card: () -> Float, modifier: Modifier) {
     val look = LocalLook.current
     val spot = tv.saved.spots[index]
     val shown = spot.shown

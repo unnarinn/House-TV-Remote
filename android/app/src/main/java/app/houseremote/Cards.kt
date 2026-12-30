@@ -209,10 +209,10 @@ fun Cards(
                         i,
                         isMiddle,
                         panel,
-                        { middle },
-                        size,
-                        up,
-                        { if (isMiddle) card() else 1f },
+                        middle = { middle },
+                        size = size,
+                        up = up,
+                        seen = { if (isMiddle) card() else 1f },
                         tvs,
                         places(tv),
                         onSpot = remotes::openSpot,
@@ -266,7 +266,7 @@ private fun Card(
             onFavorite = { _, index, _ -> onFavorite(index) },
         )
     Box(
-        Modifier.cardPlace(size, up, { place - middle() }, { strength * seen() })
+        Modifier.cardPlace(size = size, up = up, away = { place - middle() }, strength = { strength * seen() })
             .cardLine { line }
             .onPlaced { places.card = it },
     ) {
@@ -326,7 +326,7 @@ private fun Buttons(
                 val surface by
                     animateColorAsState(
                         if (isConnected) color.fill else look.connected.button,
-                        tween(300),
+                        tween(COLORS_MS),
                         label = "sliders",
                     )
                 Key(

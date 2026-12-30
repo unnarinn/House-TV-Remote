@@ -74,8 +74,11 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.StateFlow
 
-/** How much is left of Mute, Power and the arrow when the remote is a quarter of its way to being a card: nothing. */
-private const val GONE_BY = 4
+/**
+ * The part of the way to its card in which a remote loses what a card does not have: Mute, Power, the arrow and what is
+ * playing.
+ */
+private const val GONE_AFTER = .25f
 
 /** How strong the arrow is beside the name. */
 private const val ARROW_STRENGTH = .75f
@@ -149,7 +152,7 @@ fun TvRemote(
     val menuOpen = open is Panel.Menu
     val isFirst = tv == null && open == null
     val first = animateFloatAsState(if (isFirst) 1f else 0f, tween(300, easing = Settle), label = "first")
-    val lit by animateFloatAsState(if (status == Status.Connected) 1f else 0f, tween(300), label = "lit")
+    val lit by animateFloatAsState(if (status == Status.Connected) 1f else 0f, tween(COLORS_MS), label = "lit")
     val greys = remember(look) { FadingGreys(look.notConnected, look.connected) { lit } }
     val tvColor = look.of(tv?.saved)
     val breath = breath(tv, status)
@@ -183,7 +186,7 @@ fun TvRemote(
                     Modifier.zIndex(1f)
                         .fillMaxWidth()
                         .onSizeChanged { onHead(it.height) }
-                        .nameLine(greys.line, tvColor, isConnected, { held }, card, seek) {
+                        .nameLine(greys.line, tvColor, isConnected, held = { held }, card = card, seek) {
                             selectorLeft * (1 - first.value)
                         },
                 ) {
@@ -195,7 +198,7 @@ fun TvRemote(
                     key(tv) {
                         RoundKey(
                             R.drawable.mute,
-                            stringResource(R.string.mute),
+                            stringResource(R.string.key_mute),
                             greys,
                             beside.align(Alignment.CenterStart),
                         ) {
@@ -215,7 +218,7 @@ fun TvRemote(
                             isFirst = isFirst,
                             first = { first.value },
                             Modifier.outOfReach(open != null && !menuOpen || spots.isCard)
-                                .selectorPlace(card) { first.value }
+                                .selectorPlace(card = card, first = { first.value })
                                 .graphicsLayer { alpha = selectorLeft },
                             onPressed = {
                                 isNameHeld = it
@@ -240,16 +243,16 @@ fun TvRemote(
                         tv,
                         greys,
                         circle,
-                        breath,
-                        voice = if (listening) Voice(tvColor, { lit }, loudness) else null,
-                        hasField,
+                        breath = breath,
+                        voice = if (listening) Voice(tvColor, lit = { lit }, loudness = loudness) else null,
+                        hasField = hasField,
                         actions,
                         spots,
-                        card,
-                        isCovered,
+                        card = card,
+                        isCovered = isCovered,
                         seek,
                         tvColor,
-                        { held },
+                        held = { held },
                         canPull = open == null && !hasField && !spots.isCard,
                     )
                     Box(Modifier.onSizeChanged { hasUnderHead = it.height > 0 }) { underHead(status) }
@@ -263,7 +266,7 @@ fun TvRemote(
 fun Modifier.outOfReach(isOut: Boolean) = if (isOut) clearAndSetSemantics {} else this
 
 /** How much is left of what a [card] does not have. */
-fun leftOnCard(card: Float) = (1 - card * GONE_BY).coerceAtLeast(0f)
+fun leftOnCard(card: Float) = (1 - card / GONE_AFTER).coerceAtLeast(0f)
 
 /**
  * Between Mute and Power. On a card it takes their room, and grows upwards and downwards without moving the D-pad.
@@ -371,7 +374,7 @@ private fun PowerKey(greys: FadingGreys, modifier: Modifier, onPress: () -> Unit
         Spacer(Modifier.matchParentSize().lightRound(CircleShape, greys.power) { light.value })
         RoundKey(
             R.drawable.power,
-            stringResource(R.string.power),
+            stringResource(R.string.key_power),
             greys,
             color = greys.power,
             pressedColor = greys.power,
@@ -425,7 +428,7 @@ private fun Selector(
                 isConnected -> color.name
                 else -> color.nameOff
             },
-            tween(300),
+            tween(COLORS_MS),
             label = "text",
         )
     val pressed = ColorProducer { look.connected.pressedArrow.let { it.copy(alpha = it.alpha * first()) } }
@@ -445,8 +448,8 @@ private fun Selector(
             onKey = onKey,
         ) {
             NameWithArrow(
-                card,
-                first,
+                card = card,
+                first = first,
                 name = {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (first() > 0f)
@@ -513,14 +516,14 @@ private fun Remote(
         val layout = remember(width, height, place) { RemoteLayout(width, height, place) }
         val rest = Triple(tv, width, height)
         val typing = animateFloatAsState(if (hasField) 1f else 0f, tween(400, easing = Settle), label = "typing")
-        val bars = bars
+        val onlyBars = bars
         val barsAndKeyboard = WindowInsets.safeDrawing
         // With the key, the light of a voice does not stay for another TV.
         val eclipse = key(tv) { eclipse(voice) }
         val size = layout.dialSize
         val reach = Modifier.outOfReach(isCovered)
         val makesRoom = Modifier.graphicsLayer {
-            val keyboardHeight = (barsAndKeyboard.getBottom(this) - bars.getBottom(this)).toDp()
+            val keyboardHeight = (barsAndKeyboard.getBottom(this) - onlyBars.getBottom(this)).toDp()
             val room = height + Sizes.edge - keyboardHeight - Sizes.typing - Sizes.aroundTyping * 2
             val small = min(size, room - Sizes.aroundSmallDial).coerceAtLeast(0.dp)
             scaleX = lerp(1f, small / size, typing.value)
@@ -548,12 +551,12 @@ private fun Remote(
                 Spots(
                     tv,
                     layout.spotSize,
-                    { lerp(upper.value, upperOnCard.value, card()) },
-                    { lower.value },
+                    upper = { lerp(upper.value, upperOnCard.value, card()) },
+                    lower = { lower.value },
                     greys,
                     spots,
-                    card,
-                    breath,
+                    card = card,
+                    breath = breath,
                 )
                 // On a card the empty spots can be seen, so the bar leaves room for them there.
                 val onCard = moving(layout.bar, rest)
@@ -566,7 +569,7 @@ private fun Remote(
                         enter = fadeIn(tween(200)),
                         exit = fadeOut(tween(120)),
                     ) {
-                        FavoritesBar(tv, layout.scale, greys, spots, card, breath)
+                        FavoritesBar(tv, layout.scale, greys, spots, card = card, breath = breath)
                     }
                 }
             }
@@ -575,7 +578,17 @@ private fun Remote(
         val titleLeft = {
             if (layout.fitsVideo) (1 - typing.value) * (if (isOverDial) 1f else 1 - seek.cover) else 0f
         }
-        WhatIsPlaying(seek, color, title, layout.seekEnd, canPull, held, card, titleLeft, isCovered)
+        WhatIsPlaying(
+            seek,
+            color,
+            title,
+            layout.seekEnd,
+            canPull = canPull,
+            held = held,
+            card = card,
+            titleLeft = titleLeft,
+            isCovered = isCovered,
+        )
     }
 
 @Composable
@@ -588,34 +601,33 @@ private fun Keys(
     actions: RemoteActions,
     hasLowKeys: Boolean,
 ) {
-    @Composable
-    fun RowScope.place(weight: Float, height: Dp) = Modifier.weight(weight).height(height * scale).breathing(breath)
+    fun RowScope.keySize(weight: Float, height: Dp) = Modifier.weight(weight).height(height * scale).breathing(breath)
 
     @Composable
     fun IconKey(
         @DrawableRes icon: Int,
         iconSize: Dp,
         label: String,
-        place: Modifier,
+        modifier: Modifier,
         light: ColorProducer = NoColor,
         hold: Hold = Hold.No,
         onKey: (Press) -> Unit,
     ) =
-        Key(label, place, greys.button, greys.pressed, light = light, hold = hold, onKey = onKey) { pressed ->
+        Key(label, modifier, greys.button, greys.pressed, light = light, hold = hold, onKey = onKey) { pressed ->
             Icon(icon, iconSize, if (pressed) greys.pressedIcon else greys.icon)
         }
 
     Column(verticalArrangement = Arrangement.spacedBy(Sizes.rowGap * scale)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Sizes.keyGap), Alignment.CenterVertically) {
-            val side = place(Sizes.BACK_WEIGHT, Sizes.back)
-            val home = place(Sizes.HOME_WEIGHT, Sizes.home)
-            IconKey(R.drawable.back, Sizes.backIcon, stringResource(R.string.back), side) {
+            val side = keySize(Sizes.BACK_WEIGHT, Sizes.back)
+            val home = keySize(Sizes.HOME_WEIGHT, Sizes.home)
+            IconKey(R.drawable.back, Sizes.backIcon, stringResource(R.string.key_back), side) {
                 actions.onKey(Code.BACK, it)
             }
             IconKey(
                 R.drawable.home,
                 Sizes.homeIcon,
-                stringResource(R.string.home),
+                stringResource(R.string.key_home),
                 home,
                 greys.homeLight,
                 Hold.LongPress,
@@ -626,7 +638,7 @@ private fun Keys(
             VoiceKey(side, greys, voice, eclipse, actions.onVoice)
         }
         LowKeys(hasLowKeys) {
-            val low = place(1f, Sizes.lowKey)
+            val low = keySize(1f, Sizes.lowKey)
             IconKey(R.drawable.keyboard, Sizes.lowIcon, stringResource(R.string.keyboard), low) { actions.onKeyboard() }
             IconKey(R.drawable.apps, Sizes.lowIcon, stringResource(R.string.apps), low) { actions.onApps() }
         }

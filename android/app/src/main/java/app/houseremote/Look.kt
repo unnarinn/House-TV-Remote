@@ -38,8 +38,9 @@ private const val TOP_ROW = .4f
 /**
  * The colours of the remote itself. [dial] is a gradient from top to bottom. [homeLight] is the middle of the light
  * behind the icon of Home. [pressedRound] is also for the spots and the favorites bar, [pressedArrow] lies on top of
- * the D-pad or the first TV, and [pressedIcon] is for Select too. [line] is the one under the top row. [red] is for
- * removing something. [logo] is how much there is of the icons of apps, which have colours of their own.
+ * the D-pad, the first TV or a button with a colour of its own, and [pressedIcon] is for Select too. [line] is the one
+ * under the top row. [red] is for removing something. [logo] is how much there is of the icons of apps, which have
+ * colours of their own.
  */
 class Greys(
     val dial: Pair<Color, Color>,
@@ -144,7 +145,6 @@ class Look(
     val sheet: Color,
     val raised: Color,
     val pressed: Color,
-    val pressedArrow: Color,
     val ink: Color,
     val quiet: Color,
     val waiting: Color,
@@ -174,17 +174,17 @@ class Look(
 ) {
     val tvs = TvHues.map { hue ->
         TvColor(
-            plain.of(hue),
-            fill.of(hue),
-            onFill.of(hue),
-            line.of(hue),
-            underName.of(hue),
-            underNameOff.of(hue),
-            muted.of(hue),
-            held.of(hue),
-            edge.of(hue),
-            glow.of(hue),
-            rim.of(hue),
+            plain = plain.of(hue),
+            fill = fill.of(hue),
+            onFill = onFill.of(hue),
+            line = line.of(hue),
+            underName = underName.of(hue),
+            underNameOff = underNameOff.of(hue),
+            muted = muted.of(hue),
+            held = held.of(hue),
+            edge = edge.of(hue),
+            glow = glow.of(hue),
+            rim = rim.of(hue),
             name = onFill.inTopRow().of(hue),
             nameOff = muted.inTopRow().of(hue),
             underHeld = plain.inTopRow().of(hue),
@@ -231,7 +231,6 @@ private val Dark =
         sheet = Color(0xff1a1b1d),
         raised = Color(0xff292a2e),
         pressed = Color(0xff46484e),
-        pressedArrow = Color(0x12ffffff),
         ink = Color(0xfff2f3f5),
         quiet = Color(0xffa2a5ac),
         waiting = Color(0xff74777f),
@@ -294,7 +293,6 @@ private val Light =
         sheet = Color(0xfff0f1f3),
         raised = Color(0xffe3e5e9),
         pressed = Color(0xffd3d6db),
-        pressedArrow = Color(0x0d000000),
         ink = Color(0xff1b1c1f),
         quiet = Color(0xff5d6067),
         waiting = Color(0xff8a8d94),
@@ -337,7 +335,8 @@ private fun sans(weight: Int) =
 
 /** The text styles. */
 object Type {
-    val tvName = style(20, 600)
+    const val TV_NAME = 20
+    val tvName = style(TV_NAME, 600)
     val leastTvName = 14.sp
     val rowName = style(17, 600)
     val state = style(13, 500)
@@ -431,15 +430,15 @@ object Sizes {
     val lowIcon = 31.dp
     val pressedCorner = 26.dp
 
+    /** How far outside a key a finger may go before it has left it. A key can shrink away from under it. */
+    val slack = 8.dp
+
     /** The least room above and below the D-pad, together. A favorites bar above it can take a little of that. */
     val aroundDial = 64.dp
 
     val leastDial = 40.dp
 
-    /** How far outside a key a finger may go before it has left it. A key can shrink away from under it. */
-    val slack = 8.dp
-
-    /** How much of that room is above it. */
+    /** How much of the free height round the D-pad is above it, unless the favorites bar is there. */
     const val ABOVE_DIAL = .62f
 
     /** The text field on top of the phone's keyboard, and the least room above and below the D-pad meanwhile. */
@@ -452,6 +451,7 @@ object Sizes {
     val volumeSide = 74.dp
     val volumeGap = 14.dp
     val volumeLine = 8.dp
+    val volumeIcon = 24.dp
 
     /** How soft it is when it is gone. */
     val volumeBlur = 8.5.dp
@@ -471,6 +471,9 @@ object Sizes {
     val rowInnerGap = 14.dp
     val rowIcon = 25.dp
 
+    /** The line of the circle that turns in the menu until a TV is found. */
+    val loadingLine = 2.dp
+
     /** The light that goes round new TVs: the line, and each of the soft dots that make it. */
     val thinLine = 1.dp
     val lightDot = 104.dp
@@ -480,11 +483,16 @@ object Sizes {
     val gripWidth = 36.dp
     val grip = 4.dp
     val underGrip = 18.dp
+    val underNotAnswering = 18.dp
     val sheetTextGap = 4.dp
-    val aboveBoxes = 20.dp
+
+    /** Between the text at the top of a sheet or a question and what is under it. */
+    val underText = 20.dp
+
     val box = 60.dp
     val boxCorner = 16.dp
     val boxLine = 2.dp
+    val underBoxes = 18.dp
     val sheetGap = 8.dp
     val codeKey = 52.dp
     val pressedCodeKey = 12.dp
@@ -655,7 +663,9 @@ object CardParts {
     val side = 8.dp
     val name = 78.dp
     val besideName = 20.dp
-    const val NAME_SIZE = 28 / 20f
+
+    /** How much bigger the name is than on the remote, which makes it 28. */
+    const val NAME_SIZE = 28f / Type.TV_NAME
 
     /** How much of the higher selector goes upwards. */
     const val NAME_UP = .32f
@@ -713,14 +723,17 @@ object FirstTvParts {
 object DialParts {
     const val WIDTH = 346f
 
-    /** Its share of the width between the sides of the screen. */
-    const val SHARE = WIDTH / 358
+    /** Its share of the width between the sides of a screen 390 wide. */
+    val SHARE = WIDTH / (390 - 2 * Sizes.side.value)
     const val SELECT = 142
     const val SELECT_WITH_GAP = 148
     const val LOADING_LINE = 3.5f
     const val ARROW = 58
     const val ARROW_TO_EDGE = 19
 }
+
+/** How long the colours take to change when a TV comes or goes. */
+const val COLORS_MS = 300
 
 /** Quick at first, then coming to rest. */
 val Settle = CubicBezierEasing(.2f, .9f, .25f, 1f)

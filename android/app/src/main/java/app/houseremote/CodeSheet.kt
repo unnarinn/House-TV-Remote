@@ -19,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.houseremote.protocol.CODE_LENGTH
 
+/** The keys for a code, six in a row. The last row has four, and Erase in the room of two more. */
 private val DIGITS = listOf("123456", "7890")
 private val DIGITS_AND_LETTERS = listOf("123456", "7890AB", "CDEF")
 
@@ -37,9 +38,9 @@ fun ColumnScope.CodeEntry(panel: Panel.Code, remotes: Remotes) {
         { look.quiet },
         lines = 2,
     )
-    Spacer(Modifier.height(Sizes.aboveBoxes))
+    Spacer(Modifier.height(Sizes.underText))
     Boxes(panel, look.of(tv?.saved).plain)
-    Spacer(Modifier.height(Sizes.underGrip))
+    Spacer(Modifier.height(Sizes.underBoxes))
     CodeKeys(if (panel.forApps) DIGITS else DIGITS_AND_LETTERS, remotes)
 }
 
@@ -79,7 +80,7 @@ private fun CodeKeys(rows: List<String>, remotes: Remotes) {
             ) {
                 Words(letter.toString(), Type.codeKey, { look.ink })
             }
-            if (row.length < CODE_LENGTH)
+            if (row == rows.last())
                 Key(
                     stringResource(R.string.erase),
                     Modifier.weight(2f).height(Sizes.codeKey),

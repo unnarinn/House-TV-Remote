@@ -259,7 +259,18 @@ fun seekLook(tv: Tv?, color: TvColor, isCovered: Boolean, onJump: (Tv, Video, Lo
             )
         val dot =
             animateColorAsState(if (showsPause) look.pauseSign else color.underHeld, tween(TOUCH_MS), label = "dot")
-        remember(seek) { SeekLook(seek, line, title, pull, pause, cover, played, dot) }
+        remember(seek) {
+            SeekLook(
+                seek,
+                line = line,
+                title = title,
+                pull = pull,
+                pause = pause,
+                cover = cover,
+                played = played,
+                dot = dot,
+            )
+        }
     }
 
 /**

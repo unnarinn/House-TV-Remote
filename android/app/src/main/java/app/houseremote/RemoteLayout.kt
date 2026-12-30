@@ -38,7 +38,10 @@ class RemoteLayout(width: Dp, height: Dp, place: BarPlace?) {
     private val end = if (place == BarPlace.AboveHome) height - Sizes.keys * scale else home
     private val bottom = if (place == BarPlace.AboveHome) end else home + (Sizes.home - Sizes.back) / 2 * scale
 
-    /** The size of the D-pad. In a small part of a split screen there may be no room for it at all. */
+    /**
+     * The size of the D-pad. In a small part of a split screen there may be no room for it at all. Then it lies over
+     * what is next to it.
+     */
     val dialSize =
         min(widest, end - overBar - (if (isOverDial) barSize else 0.dp) - Sizes.aroundDial)
             .coerceAtLeast(Sizes.leastDial)

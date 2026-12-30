@@ -322,7 +322,7 @@ val KeyGroups =
             TvKey(76, R.string.key_slash, sign = R.string.sign_slash),
             TvKey(77, R.string.key_at, sign = R.string.sign_at),
             TvKey(81, R.string.key_plus, sign = R.string.sign_plus),
-            TvKey(94, R.string.key_pictures, sign = R.string.sign_pictures),
+            TvKey(94, R.string.key_picture_symbols, sign = R.string.sign_picture_symbols),
             TvKey(95, R.string.key_character_set, sign = R.string.sign_character_set),
             TvKey(204, R.string.key_language, sign = R.string.sign_language),
             TvKey(131, R.string.key_f1),

@@ -62,9 +62,10 @@ fun Modifier.nameLine(
     strength: () -> Float,
 ): Modifier {
     val rest by
-        animateColorAsState(if (isConnected) color.underName else color.underNameOff, tween(300), label = "line")
-    val lit by animateColorAsState(if (isConnected) color.underHeld else color.nameOff, tween(300), label = "lit line")
-    val glow by animateFloatAsState(if (isConnected) 1f else MUTED_LIGHT, tween(300), label = "glow")
+        animateColorAsState(if (isConnected) color.underName else color.underNameOff, tween(COLORS_MS), label = "line")
+    val lit by
+        animateColorAsState(if (isConnected) color.underHeld else color.nameOff, tween(COLORS_MS), label = "lit line")
+    val glow by animateFloatAsState(if (isConnected) 1f else MUTED_LIGHT, tween(COLORS_MS), label = "glow")
     val screen = LocalLook.current.screen
     // Everything that moves or changes colour is left to the drawing, so that neither makes new gradients.
     return drawWithCache {
