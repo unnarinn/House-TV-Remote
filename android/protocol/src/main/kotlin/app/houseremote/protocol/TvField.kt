@@ -5,6 +5,8 @@ private const val KIND = 0x00f
 private const val VARIATION = 0xff0
 private const val TEXT = 1
 private const val NUMBER = 2
+private const val PHONE = 3
+private const val DATE_OR_TIME = 4
 private const val PASSWORD = 0x080
 private const val WEB_PASSWORD = 0x0e0
 private const val VISIBLE_PASSWORD = 0x090
@@ -26,6 +28,8 @@ enum class Writing {
     Email,
     Link,
     Number,
+    Phone,
+    DateOrTime,
 }
 
 /**
@@ -59,6 +63,8 @@ internal fun FieldReport.read(): TvField? {
         writing =
             when {
                 kind == NUMBER -> Writing.Number
+                kind == PHONE -> Writing.Phone
+                kind == DATE_OR_TIME -> Writing.DateOrTime
                 kind != TEXT -> Writing.Words
                 variation == EMAIL || variation == WEB_EMAIL -> Writing.Email
                 variation == LINK -> Writing.Link

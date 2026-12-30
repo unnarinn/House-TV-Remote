@@ -62,11 +62,7 @@ enum class Status {
 
     /** The phone itself has none, so nothing can be tried. */
     NoWifi,
-    NotPaired;
-
-    /** Whether the TV can be reached, also with its screen off. */
-    val isReached
-        get() = this == Connected || this == Off
+    NotPaired,
 }
 
 /** One step of the volume. */
@@ -92,13 +88,29 @@ class TvConnection(
     private val onRefused: (String) -> Unit = {},
     private val open: suspend () -> Link,
 ) {
-    /** Suspect: the link is open but silent, and a replacement is on its way. */
+    /** Where the connection stands. Only [Ready] and [Suspect] have a [link]. */
     private enum class Phase {
+        /**
+         * The app has not been shown yet or has been out of sight for a while, or the TV was removed. Nothing is tried.
+         */
         Idle,
+
+        /** An attempt is running. */
         Connecting,
+
+        /** The TV takes keys. */
         Ready,
+
+        /** The link is silent. An attempt to replace it is running, or [retry] starts the next one. */
         Suspect,
+
+        /** No attempt is running. [retry] starts the next one, or the phone has no network. */
         Waiting,
+
+        /**
+         * The TV refused this phone twice in a row. Nothing is tried until it is paired, has a new address, or the app
+         * comes back after it was out of sight for a while.
+         */
         NotPaired,
     }
 
@@ -125,8 +137,13 @@ class TvConnection(
     private val events = Channel<() -> Unit>(Channel.UNLIMITED)
     private val shown = MutableStateFlow(Status.Connected)
 
-    /** Trouble shorter than a second is not shown, and the presses made during it are kept. */
+    /** Trouble shorter than a second is not shown, so this starts as Connected. Presses made during it are kept. */
     val status: StateFlow<Status> = shown.asStateFlow()
+
+    private val reached = MutableStateFlow(false)
+
+    /** Whether the TV can be reached right now, also with its screen off. [status] shows trouble a second later. */
+    val isReached: StateFlow<Boolean> = reached.asStateFlow()
 
     private val loudness = MutableStateFlow<Volume?>(null)
     val volume: StateFlow<Volume?> = loudness.asStateFlow()
@@ -221,7 +238,7 @@ class TvConnection(
     private val hidden = Timer {
         disconnect()
         fieldClosed()
-        enter(Phase.Idle)
+        become(Phase.Idle)
     }
     private val retry = Timer { connect() }
     private val quiet = Timer { suspect() }
@@ -240,7 +257,13 @@ class TvConnection(
     private var awaitsAnswer = false
 
     init {
-        scope.launch { for (event in events) event() }
+        scope.launch {
+            for (event in events) event()
+            // The loop ends when the TV is removed.
+            hidden.stop()
+            disconnect()
+            become(Phase.Idle)
+        }
     }
 
     fun show() = post {
@@ -259,11 +282,9 @@ class TvConnection(
         hidden.start(HIDDEN_MS)
     }
 
-    /** For good, when the TV is removed from the app. */
-    fun close() = post {
-        hidden.stop()
-        disconnect()
-        enter(Phase.Idle)
+    /** For good, when the TV is removed from the app. What is asked for after this is not done. */
+    fun close() {
+        events.close()
     }
 
     /**
@@ -296,7 +317,7 @@ class TvConnection(
         if (shown.value == Status.Reconnecting) showTrouble()
         if (phase != Phase.Idle && phase != Phase.NotPaired) {
             disconnect()
-            enter(Phase.Waiting)
+            become(Phase.Waiting)
         }
     }
 
@@ -327,9 +348,11 @@ class TvConnection(
     fun press(keyCode: Int, press: Press) = post {
         checkSilence()
         when {
-            keyCode == VOLUME_UP_KEY || keyCode == VOLUME_DOWN_KEY -> volume(keyCode, press)
+            keyCode == VOLUME_UP_KEY || keyCode == VOLUME_DOWN_KEY -> pressVolume(keyCode, press)
             phase == Phase.Ready -> send(keyCode, press)
-            press == Press.Tap -> hold(Once.Mute.takeIf { keyCode == MUTE_KEY }) { send(keyCode, Press.Tap) }
+            press != Press.Tap -> {} // only a tap is kept
+            keyCode == POWER_KEY -> holdPower()
+            else -> hold(Once.Mute.takeIf { keyCode == MUTE_KEY }) { send(keyCode, Press.Tap) }
         }
     }
 
@@ -420,10 +443,10 @@ class TvConnection(
      * if the phone vanishes from the Wi-Fi in between, the TV reaches full volume within a second. A held key goes on
      * step by step until it is let go.
      */
-    private fun volume(keyCode: Int, press: Press) {
+    private fun pressVolume(keyCode: Int, press: Press) {
         letVolumeGo()
         when (press) {
-            Press.Tap -> volumeStep(keyCode)
+            Press.Tap -> stepVolume(keyCode)
             Press.Down -> {
                 heldVolume = keyCode
                 isStepDue = true
@@ -442,7 +465,7 @@ class TvConnection(
         val louder = keyCode == VOLUME_UP_KEY
         if (!isStepDue || (louder && awaitsAnswer)) return
         isStepDue = false
-        val isSent = volumeStep(keyCode)
+        val isSent = stepVolume(keyCode)
         if (isSent || !louder) volumePace.start(VOLUME_STEP_MS) else letVolumeGo()
     }
 
@@ -455,14 +478,14 @@ class TvConnection(
      * True when it was sent. Louder is only ever sent at once and to a TV that is on, so that it can never come as a
      * surprise.
      */
-    private fun volumeStep(keyCode: Int): Boolean {
+    private fun stepVolume(keyCode: Int): Boolean {
         val louder = keyCode == VOLUME_UP_KEY
         val canSend = phase == Phase.Ready && (!louder || screenOn == true)
         lastStep.value = if (canSend) VolumeStep(louder) else null
         when {
             canSend -> send(keyCode, Press.Tap)
             louder -> hurry()
-            else -> hold { volumeStep(keyCode) }
+            else -> hold { stepVolume(keyCode) }
         }
         if (canSend && louder) {
             link?.askWhetherOn()
@@ -507,7 +530,11 @@ class TvConnection(
     }
 
     /** Only while a field is open. */
-    fun showKeyboard(on: Boolean) = post { keyboardUp.value = on && openField.value != null }
+    fun showKeyboard(on: Boolean) = post { moveKeyboard(on) }
+
+    private fun moveKeyboard(isUp: Boolean) {
+        keyboardUp.value = isUp && openField.value != null
+    }
 
     private fun fieldClosed() {
         openField.value = null
@@ -581,9 +608,7 @@ class TvConnection(
      * Without a connection the TV may have heard an earlier press, so this is only sent when the TV is not yet as
      * asked. What it said long ago tells nothing about that.
      */
-    fun power() = post {
-        checkSilence()
-        if (phase == Phase.Ready) return@post send(POWER_KEY, Press.Tap)
+    private fun holdPower() {
         val wantOn = screenOn?.takeIf { now() - lastAlive < DEAD_MS }?.not()
         hold(Once.Power) { if (wantOn == null || wantOn != screenOn) send(POWER_KEY, Press.Tap) }
     }
@@ -644,14 +669,17 @@ class TvConnection(
     private fun connect() {
         retry.stop()
         cancelAttempt()
-        if (link == null) enter(if (online) Phase.Connecting else Phase.Waiting)
+        if (link == null) become(if (online) Phase.Connecting else Phase.Waiting)
         if (!online) return
         val number = attempt
         attemptJob = scope.launch {
             var fresh: Link? = null
             try {
                 withTimeout(ATTEMPT_MS) { fresh = open() }
-                fresh?.let { post { if (number == attempt) opened(number, it) else it.close() } }
+                fresh?.let {
+                    val posted = events.trySend { if (number == attempt) opened(number, it) else it.close() }
+                    if (posted.isFailure) it.close() // the TV was removed meanwhile
+                }
             } catch (_: TimeoutCancellationException) {
                 fresh?.close()
                 post { if (number == attempt) failed(rejected = false) }
@@ -678,14 +706,14 @@ class TvConnection(
         linkSince = now()
         rejections = 0
         screenOn = fresh.screenOn
-        loudness.value = fresh.volume
+        fresh.volume?.let { loudness.value = it }
         mayHangUp = false
         awaitsAnswer = false
         if (ownModel.value == null) log("is a ${fresh.model}")
         ownModel.value = fresh.model
         namedApp = null
         dead.stop()
-        enter(Phase.Ready)
+        become(Phase.Ready)
         fresh.listen(
             object : LinkListener {
                 override fun heard(screenOn: Boolean?, volume: Volume?) = post {
@@ -709,7 +737,7 @@ class TvConnection(
                     onApp(app)
                 }
 
-                override fun keyboardMoved(isUp: Boolean) = post { if (isCurrent()) showKeyboard(isUp) }
+                override fun keyboardMoved(isUp: Boolean) = post { if (isCurrent()) moveKeyboard(isUp) }
 
                 override fun textChanged(counter: Int, text: String, byPhone: Boolean) = post {
                     if (isCurrent() && selected) this@TvConnection.textChanged(counter, text, byPhone)
@@ -741,14 +769,14 @@ class TvConnection(
         rejections = if (rejected) rejections + 1 else 0
         if (rejections >= 2) {
             disconnect()
-            enter(Phase.NotPaired)
+            become(Phase.NotPaired)
         } else {
             retryLater()
         }
     }
 
     private fun retryLater() {
-        if (link == null) enter(Phase.Waiting)
+        if (link == null) become(Phase.Waiting)
         val delays = if (selected) RETRY_SELECTED_MS else RETRY_OTHER_MS
         retry.start(delays[retries.coerceAtMost(delays.lastIndex)])
         retries++
@@ -766,7 +794,7 @@ class TvConnection(
         if (phase == Phase.Suspect) {
             cancelAttempt()
             retry.stop()
-            enter(Phase.Ready)
+            become(Phase.Ready)
             alive()
             release() // the finger may have lifted meanwhile, and the TV was not told
             sendTyped()
@@ -794,7 +822,7 @@ class TvConnection(
 
     private fun suspect() {
         quiet.stop()
-        enter(Phase.Suspect)
+        become(Phase.Suspect)
         retries = 0
         dead.start(DEAD_MS - QUIET_MS)
         connect()
@@ -803,7 +831,7 @@ class TvConnection(
     /** The old link stayed silent too long. The search for a new one goes on. */
     private fun drop() {
         closeLink()
-        enter(if (attemptJob != null) Phase.Connecting else Phase.Waiting)
+        become(if (attemptJob != null) Phase.Connecting else Phase.Waiting)
     }
 
     /** The link broke. One that had been working is replaced at once; one that breaks right away is given time. */
@@ -811,16 +839,12 @@ class TvConnection(
         val stable = now() - linkSince >= STABLE_MS
         closeLink()
         when {
-            attemptJob != null -> enter(Phase.Connecting)
+            attemptJob != null -> become(Phase.Connecting)
             stable -> {
                 retries = 0
-                enter(Phase.Connecting)
                 connect()
             }
-            else -> {
-                enter(Phase.Waiting)
-                retryLater()
-            }
+            else -> retryLater()
         }
     }
 
@@ -843,7 +867,7 @@ class TvConnection(
         for (one in waiting) if (now() < one.end && !one.send()) held += one
     }
 
-    private fun enter(next: Phase) {
+    private fun become(next: Phase) {
         if (next == phase) return
         val inTrouble = phase != Phase.Idle && phase != Phase.Ready && phase != Phase.NotPaired
         log("$phase -> $next, attempt $attempt")
@@ -869,6 +893,7 @@ class TvConnection(
     }
 
     private fun publish() {
+        reached.value = phase == Phase.Ready
         appOnScreen.value = namedApp.takeIf { phase == Phase.Ready }
         when (phase) {
             Phase.Ready -> shown.value = if (screenOn == false) Status.Off else Status.Connected

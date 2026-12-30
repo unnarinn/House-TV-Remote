@@ -148,6 +148,14 @@ class GoogleTvApps(
         scope.launch { if (load(tv) == null) ask(tv) }
     }
 
+    /** [tv] is not in the app any more, so nothing about it is kept. */
+    fun removed(tv: Tv) {
+        askings -= tv
+        shown -= tv
+        wanted -= tv
+        if (newest?.tv === tv) newest = null
+    }
+
     /** One question at a time for each TV. What comes of it is kept, also when nobody waits for it any more. */
     private fun ask(tv: Tv): Deferred<Listing> =
         askings.compute(tv) { _, last ->

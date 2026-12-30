@@ -140,6 +140,28 @@ class HandTest {
         assertSame(google, hand.tv.value)
     }
 
+    /** The phone's screen says nothing about it during the first second. */
+    @Test
+    fun `a key does not flip to a TV that has not connected, has broken or has gone silent`() = test {
+        val silentLink = FakeLink("Smart TV Pro")
+        val silent = connected("silent", silentLink)
+        runCurrent()
+        silentLink.canOpen = false
+        advanceTimeBy(7_000) // without a word for so long, a link is replaced, and this one cannot be
+        runCurrent()
+
+        googleLink.canOpen = false
+        googleLink.tv.closed()
+        val fresh = connected("fresh", googleLink)
+        runCurrent()
+        for (away in listOf(google, fresh, silent)) {
+            val spot = Spot(OwnKey(away.saved.key, Code.HOME))
+            val rest = hand.touch(spot, listOf(shield, google, fresh, silent), Press.Tap)
+            assertEquals(Rest.Reach(away, Press.Tap), rest)
+        }
+        assertSame(shield, hand.tv.value)
+    }
+
     @Test
     fun `held, it flips when the finger lifts, and back all the same`() = test {
         touch(Code.HOME, Press.Down)
