@@ -79,6 +79,15 @@ class Tv(saved: SavedTv, val connection: TvConnection, val nowPlaying: NowPlayin
     suspend fun isShield() =
         withTimeoutOrNull(WAIT_FOR_TV_MS) { connection.model.filterNotNull().first().startsWith(SHIELD) }
 
+    /**
+     * The package name of the app on its screen. Tries to reach the TV now and waits a moment, because it names one
+     * right after it is connected. Null if it does not, and only the TV on the phone's screen does.
+     */
+    suspend fun appOnScreen(): String? {
+        connection.reach()
+        return withTimeoutOrNull(WAIT_FOR_TV_MS) { connection.onScreen.filterNotNull().first() }
+    }
+
     /** Tries to reach it now, for a moment. True once it can be reached. */
     suspend fun comesBack(): Boolean {
         connection.reach()
@@ -283,7 +292,7 @@ class Remotes(private val context: Context) {
         wifi =
             Wifi(context) { network ->
                 hasNetwork.value = network != null
-                if (network == null) foundTvs.value = emptyList()
+                if (network == null) foundTvs.value = emptyList() else play.networkFound()
                 hops.add(if (network != null) "Wi-Fi found, network $network" else "Wi-Fi lost")
                 for (tv in tvList.value) {
                     if (network != null) tv.connection.networkFound() else tv.connection.networkLost()

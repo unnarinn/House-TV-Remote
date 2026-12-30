@@ -55,20 +55,30 @@ class GoogleTvApps(
 
     /**
      * Shows the apps of the TV of [empty], which has none yet: those that it had [last], or the known ones. What has
-     * changed is put in when the TV answers. It is not asked while one of these apps is on its screen, because that
-     * pauses what is playing. The Play Store is where they come from, and the TV's home screen may be one of them, so
-     * those do not count. A TV that has not said which can be its home screen is asked in any case.
+     * changed is put in when the TV answers. It is not asked when that [mayPause] what is playing there.
      */
     suspend fun show(empty: Panel.Apps, last: SavedApps?) {
         val tv = empty.tv
         panel.value = empty.copy(apps = last?.apps ?: known(), onlyKnown = last == null)
-        val isInUse =
-            last?.homeScreens != null &&
-                shown[tv].let { app ->
-                    app != PLAY_STORE && app !in last.homeScreens && last.apps.any { it.id == app }
-                }
-        if (isInUse || last == null && tv !in wanted) return
-        if (ask(tv).await() == Listing.NoAnswer && isVisible()) onList(tv) { copy(failed = true) }
+        if (last == null && tv !in wanted) return
+        val isThere =
+            if (last != null && mayPause(tv, last)) tv.connection.isReached.value
+            else ask(tv).await() != Listing.NoAnswer
+        if (!isThere && isVisible()) onList(tv) { copy(failed = true) }
+    }
+
+    /**
+     * Whether a question to [tv] may pause something: one of the [last] apps is on its screen, or it does not say what
+     * is, which only the TV on the phone's screen does. The Play Store is where the apps come from, and the TV's home
+     * screen may be one of them, so those do not count. A TV that has not said which can be its home screen is asked
+     * whatever it shows.
+     */
+    private suspend fun mayPause(tv: Tv, last: SavedApps): Boolean {
+        val app = tv.appOnScreen() ?: return true
+        return last.homeScreens != null &&
+            app != PLAY_STORE &&
+            app !in last.homeScreens &&
+            last.apps.any { it.id == app }
     }
 
     /**
