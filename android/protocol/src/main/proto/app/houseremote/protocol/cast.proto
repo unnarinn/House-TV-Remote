@@ -4,7 +4,7 @@ syntax = "proto3";
 package app.houseremote.protocol;
 
 message CastMessage {
-  optional int32 version = 1;  // 0 is 2.1.0, the only one
+  optional int32 version = 1;  // 0 is 2.1.0, in which no message is split up
   string from = 2;
   string to = 3;  // "receiver-0" is the TV itself, and each app on it has an address of its own
   string namespace = 4;
