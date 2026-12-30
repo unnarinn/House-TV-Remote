@@ -76,6 +76,9 @@ class Tv(saved: SavedTv, val connection: TvConnection, val nowPlaying: NowPlayin
     /** This TV as one that can be paired with. */
     fun toPair() = FoundTv(name, host, saved.id)
 
+    /** Whether [tv] came from [toPair], also when the address has changed since. */
+    fun isMeantBy(tv: FoundTv) = toPair().isSame(tv.name, tv.id)
+
     /** Null while it has not been connected yet, because only the TV itself says it. */
     val saysShield
         get() = connection.model.value?.startsWith(SHIELD)

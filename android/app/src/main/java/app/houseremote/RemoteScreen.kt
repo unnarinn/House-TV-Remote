@@ -236,7 +236,7 @@ fun RemoteScreen(remotes: Remotes, volumeTouch: () -> VolumeTouch?) {
                 val favorite = current?.takeIf { isAboutBar }?.let { placesOf(it).favoriteAt(point) }
                 if (favorite != null) remotes.openFavorite(favorite) else remotes.closePanel()
             }
-            BottomSheet(panel, look.of(current?.saved).plain, remotes, onBeside) { sheet = it }
+            BottomSheet(panel, remotes, onBeside) { sheet = it }
             val question =
                 when (val asking = panel) {
                     is Panel.RemoteSettings -> if (asking.asksToMove) moveQuestion(asking.tv, remotes) else null

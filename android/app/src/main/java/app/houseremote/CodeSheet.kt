@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -22,8 +24,11 @@ private val DIGITS_AND_LETTERS = listOf("123456", "7890AB", "CDEF")
 
 /** Typing the code that the TV shows. */
 @Composable
-fun ColumnScope.CodeEntry(panel: Panel.Code, tint: Color, remotes: Remotes) {
+fun ColumnScope.CodeEntry(panel: Panel.Code, remotes: Remotes) {
     val look = LocalLook.current
+    val tvs by remotes.tvs.collectAsState()
+    val current by remotes.current.collectAsState()
+    val tv = tvs.find { it.isMeantBy(panel.tv) } ?: current // a new TV has no colour yet
     Words(panel.tv.name, Type.sheetTitle, look.ink)
     Spacer(Modifier.height(Sizes.sheetTextGap))
     Words(
@@ -33,7 +38,7 @@ fun ColumnScope.CodeEntry(panel: Panel.Code, tint: Color, remotes: Remotes) {
         lines = 2,
     )
     Spacer(Modifier.height(Sizes.aboveBoxes))
-    Boxes(panel, tint)
+    Boxes(panel, look.of(tv?.saved).plain)
     Spacer(Modifier.height(Sizes.underGrip))
     CodeKeys(if (panel.forApps) DIGITS else DIGITS_AND_LETTERS, remotes)
 }

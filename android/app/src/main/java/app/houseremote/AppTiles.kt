@@ -22,6 +22,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,7 +37,10 @@ private const val IN_A_ROW = 3
 /** How many of the best known apps are there before one is looked for. */
 private const val FEW_APPS = 12
 
-/** What is looked for in a list with apps. Those that a TV has listed itself are all there from the start. */
+/**
+ * What is looked for in a list with apps. Those that a TV has listed itself are all there from the start. What was
+ * typed lasts as long as the sheet, also when Android builds the screen anew, as for another text size.
+ */
 class AppSearch {
     val text = TextFieldState()
     val sought
@@ -57,7 +61,7 @@ class AppSearch {
 @Composable
 fun ColumnScope.AppTiles(panel: Panel.Apps, remotes: Remotes) {
     // The field goes away when the TV gives its list, and with it what was typed there.
-    val search = remember(panel.onlyKnown) { AppSearch() }
+    val search = retain(panel.onlyKnown) { AppSearch() }
     if (panel.onlyKnown) {
         SearchField(search.text)
         Spacer(Modifier.height(Sizes.aboveKeys))
