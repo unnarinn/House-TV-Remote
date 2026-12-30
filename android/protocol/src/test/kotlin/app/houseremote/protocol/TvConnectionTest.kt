@@ -414,9 +414,11 @@ class TvConnectionTest {
     fun `a key that was down when the link broke is stopped first`() = runTest {
         val tv = start()
         val first = ready()
-        wait(6_000)
         tv.press(UP, Press.Down)
-        runCurrent()
+        repeat(10) {
+            wait(6_000)
+            first.tv.heard(null, null)
+        }
         first.tv.closed()
         tv.press(OK, Press.Tap)
         runCurrent()
@@ -427,43 +429,45 @@ class TvConnectionTest {
         assertEquals(2, second.sent.size)
     }
 
+    /** What the TV says right after a release may be older than that, so it does not tell that the release arrived. */
     @Test
-    fun `a release that the TV may have missed is followed by a stop on the new link`() = runTest {
-        val cases =
-            listOf<Pair<(FakeLink) -> Unit, List<Pair<Int, Press>>>>(
-                { _: FakeLink -> } to listOf(F12 to Press.Tap),
-                { link: FakeLink -> link.tv.heard(null, null) } to emptyList(),
-            )
-        for ((afterwards, expected) in cases) {
+    fun `a release that the TV may have missed is followed by a stop on a new link, but not for long`() = runTest {
+        for ((messages, expected) in listOf(1 to listOf(F12 to Press.Tap), 10 to emptyList())) {
             val tv = start()
             val first = ready()
-            wait(6_000)
             tv.press(UP, Press.Down)
             tv.press(UP, Press.Up)
             runCurrent()
-            afterwards(first)
+            repeat(messages) {
+                first.tv.heard(null, null)
+                wait(6_000)
+            }
             first.tv.closed()
             runCurrent()
-            assertEquals(expected, ready().sent)
+            assertEquals("after $messages messages", expected, ready().sent)
             tv.close()
             runCurrent()
         }
     }
 
     @Test
-    fun `a key from before the app was left sends nothing when it is opened again`() = runTest {
-        val tv = start()
-        val first = ready()
-        wait(6_000)
-        tv.press(UP, Press.Down)
-        runCurrent()
-        first.tv.closed()
-        tv.press(UP, Press.Up)
-        tv.hide()
-        wait(4_000)
-        tv.show()
-        runCurrent()
-        assertTrue(ready().sent.isEmpty())
+    fun `a key from before the app was left is stopped when it is opened again soon, and not later`() = runTest {
+        for ((away, expected) in listOf(4_000L to listOf(F12 to Press.Tap), 60_000L to emptyList())) {
+            val tv = start()
+            val first = ready()
+            wait(6_000)
+            tv.press(UP, Press.Down)
+            runCurrent()
+            first.tv.closed()
+            tv.press(UP, Press.Up)
+            tv.hide()
+            wait(away)
+            tv.show()
+            runCurrent()
+            assertEquals("away for $away ms", expected, ready().sent)
+            tv.close()
+            runCurrent()
+        }
     }
 
     @Test

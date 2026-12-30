@@ -27,6 +27,12 @@ private const val F12_KEY = 142
 
 private const val VOLUME_STEP_MS = 250L
 
+/**
+ * How long a TV may go on repeating a held key after it last heard the phone. An emulated TV gave up a silent
+ * connection after 19.5 s, and the rest is margin.
+ */
+private const val REPEATS_MS = 25_000L
+
 // Starting values. Change one only with a measurement.
 private const val ATTEMPT_MS = 4_000L
 private const val QUIET_MS = 7_000L
@@ -179,9 +185,10 @@ class TvConnection(
     private var keyDown: Int? = null
 
     /**
-     * True from the release of a held key until the TV speaks. If the link breaks before that, it may have been lost.
+     * The TV repeats a held key by itself, and the phone does not know whether the release arrived before the link
+     * broke. The TV may go on until this time, so every link that opens before then starts by stopping the key.
      */
-    private var mayMissRelease = false
+    private var mayRepeatUntil = 0L
 
     /**
      * True from a refused link until the TV speaks again. Many TVs hang up right after a refusal, and what is sent
@@ -586,7 +593,6 @@ class TvConnection(
             Press.Up -> {
                 if (keyDown != keyCode) return
                 keyDown = null
-                mayMissRelease = true
             }
             Press.Down -> {
                 release()
@@ -606,11 +612,6 @@ class TvConnection(
     /** Without its release, the TV would go on repeating a held key. */
     private fun release() {
         keyDown?.let { send(it, Press.Up) }
-    }
-
-    private fun forgetKey() {
-        keyDown = null
-        mayMissRelease = false
     }
 
     /** Sends it as soon as the TV can take it, if that is within [keepMs]. */
@@ -722,11 +723,9 @@ class TvConnection(
             },
         )
         old?.close()
-        if (keyDown != null || mayMissRelease) {
-            // The TV may still be repeating the key that was down on the old link, and takes no release for it here.
-            forgetKey()
-            send(F12_KEY, Press.Tap)
-        }
+        // The TV takes no release over this link for a key that was down on an older one. Another key stops it.
+        keyDown = null
+        if (now() < mayRepeatUntil) send(F12_KEY, Press.Tap)
         counter = null
         if (selected) fresh.setTyping(true)
         alive()
@@ -756,7 +755,6 @@ class TvConnection(
     }
 
     private fun spoke(power: Boolean?, volume: Volume?) {
-        mayMissRelease = false
         mayHangUp = false
         if (volume != null) loudness.value = volume
         if (power != null) {
@@ -784,6 +782,7 @@ class TvConnection(
      */
     private fun alive() {
         lastAlive = now()
+        if (keyDown != null) mayRepeatUntil = lastAlive + REPEATS_MS
         dead.stop()
         quiet.start(QUIET_MS)
     }
@@ -858,7 +857,6 @@ class TvConnection(
             Phase.Idle,
             Phase.NotPaired -> {
                 trouble.stop()
-                forgetKey() // by the time there is a link again, the TV has long stopped by itself
                 questions.forEach { it.end.complete(Listing.NoAnswer) }
             }
             else -> if (!inTrouble) trouble.start(SHOW_TROUBLE_MS)
